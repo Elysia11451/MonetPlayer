@@ -11,6 +11,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -90,13 +93,25 @@ fun KaraokeLyrics(
         fontWeight = FontWeight.Normal,
     )
 
+    // 库内部把非当前行固定压到 40% 透明度、当前行未唱到的部分只有 20%，
+    // 这些常量没有暴露成参数。在整层上乘一个 alpha 矩阵，把两类歌词一起提亮：
+    // 颜色仍是同一个 onSurface，只是不再被压得那么暗。只在绘制合成时生效，不触发重组。
+    val brighten = remember {
+        ColorMatrix().apply { setToScale(1f, 1f, 1f, 1.5f) }
+    }
+    val boostFilter = remember(brighten) { ColorFilter.colorMatrix(brighten) }
+    Box(
+        modifier
+            .fillMaxSize()
+            .graphicsLayer { colorFilter = boostFilter }
+    ) {
     KaraokeLyricsView(
         listState = listState,
         lyrics = model,
         currentPosition = { smooth.longValue.toInt() },
         onLineClicked = { line: ISyncedLine -> onSeekLine(line.start.toLong()) },
         onLinePressed = {},
-        modifier = modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize(),
         normalLineTextStyle = normalStyle,
         translationTextStyle = translationStyle,
         textColor = cs.onSurface,
@@ -120,6 +135,7 @@ fun KaraokeLyrics(
         scrollAnimationSpec = ms.defaultSpatialSpec(),
         autoScrollResumeDelayMillis = 3000,
     )
+    }
 }
 
 /**

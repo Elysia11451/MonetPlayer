@@ -1,9 +1,15 @@
 package top.yg.monetplayer.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,6 +18,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -20,10 +27,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenuGroup
 import androidx.compose.material3.DropdownMenuPopup
@@ -42,11 +53,18 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -92,6 +110,8 @@ fun PlaylistDetailScreen(
     var selecting by remember(collectionKey) { mutableStateOf(false) }
     val picked = remember(collectionKey) { mutableStateMapOf<Long, Track>() }
     var menuOpen by remember { mutableStateOf(false) }
+    // 歌单默认用封面卡片浏览；列表视图保留，专门用来拖动排序 / 批量管理。
+    var cardView by remember(collectionKey) { mutableStateOf(true) }
     val favoriteSet = remember(favoriteIds) { favoriteIds.toSet() }
 
     BackHandler(enabled = selecting) {
@@ -154,6 +174,17 @@ fun PlaylistDetailScreen(
                     style = MaterialTheme.typography.labelSmall,
                     color = cs.onSurfaceVariant,
                     maxLines = 1,
+                )
+            }
+            if (!selecting) {
+                Md3eIconButton(
+                    onClick = { cardView = !cardView },
+                    contentDescription = if (cardView) "切换为列表" else "切换为卡片",
+                    size = 40.dp,
+                    icon = { color ->
+                        if (cardView) ViewListIcon(color, size = 22.dp)
+                        else GridViewIcon(color, size = 22.dp)
+                    },
                 )
             }
             if (editable && (onRename != null || onDelete != null)) {
@@ -315,6 +346,35 @@ fun PlaylistDetailScreen(
                 }
             }
         } else {
+            val bottomPadding = maxOf(Space.x8 * 3, LocalHomeBottomPadding.current + Space.x4)
+            if (cardView) {
+                SongCardGrid(
+                    items = items,
+                    currentId = currentId,
+                    favoriteSet = favoriteSet,
+                    selecting = selecting,
+                    picked = picked,
+                    onToggleFavorite = onToggleFavorite,
+                    onTogglePick = { track ->
+                        if (picked.containsKey(track.id)) picked.remove(track.id)
+                        else picked[track.id] = track
+                    },
+                    onPlay = onPlay,
+                    onLongPress = { track ->
+                        if (!selecting) {
+                            selecting = true
+                            picked.clear()
+                            picked[track.id] = track
+                        }
+                    },
+                    contentPadding = PaddingValues(
+                        start = Page.horizontal,
+                        end = Page.horizontal,
+                        top = Space.x2,
+                        bottom = bottomPadding,
+                    ),
+                )
+            } else {
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
@@ -322,7 +382,7 @@ fun PlaylistDetailScreen(
                     start = Page.horizontal,
                     end = Page.horizontal,
                     top = Space.x2,
-                    bottom = maxOf(Space.x8 * 3, LocalHomeBottomPadding.current + Space.x4),
+                    bottom = bottomPadding,
                 ),
                 verticalArrangement = Arrangement.spacedBy(CardTokens.gap),
             ) {
@@ -391,6 +451,201 @@ fun PlaylistDetailScreen(
                     }
                 }
             }
+            }
+        }
+    }
+}
+
+/**
+ * 歌单歌曲的封面卡片网格。参考抖音收藏那种"一屏多张封面"的浏览方式，
+ * 但卡片、圆角、按压反馈、选中态全部沿用本应用的 M3E 语言：
+ * 方封面 + 底部渐变压字 + 细边框，不是把别人的界面抄过来。
+ */
+@Composable
+private fun SongCardGrid(
+    items: List<Track>,
+    currentId: Long?,
+    favoriteSet: Set<Long>,
+    selecting: Boolean,
+    picked: Map<Long, Track>,
+    onToggleFavorite: (Long) -> Unit,
+    onTogglePick: (Track) -> Unit,
+    onPlay: (Int) -> Unit,
+    onLongPress: (Track) -> Unit,
+    contentPadding: PaddingValues,
+) {
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(minSize = 148.dp),
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = contentPadding,
+        horizontalArrangement = Arrangement.spacedBy(Space.x3),
+        verticalArrangement = Arrangement.spacedBy(Space.x3),
+    ) {
+        gridItemsIndexed(
+            items = items,
+            key = { _, item -> item.id },
+            contentType = { _, _ -> "song-card" },
+        ) { index, track ->
+            SongCard(
+                track = track,
+                playing = track.id == currentId,
+                favorite = track.id in favoriteSet,
+                selecting = selecting,
+                picked = picked.containsKey(track.id),
+                onClick = {
+                    if (selecting) onTogglePick(track) else onPlay(index)
+                },
+                onLongClick = { onLongPress(track) },
+                onToggleFavorite = { onToggleFavorite(track.id) },
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun SongCard(
+    track: Track,
+    playing: Boolean,
+    favorite: Boolean,
+    selecting: Boolean,
+    picked: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    onToggleFavorite: () -> Unit,
+) {
+    val cs = MaterialTheme.colorScheme
+    val ms = LocalM3Motion.current
+    val radius = LocalCardRadius.current
+    val shape = remember(radius) { smoothShape(radius) }
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.965f else 1f,
+        animationSpec = ms.fastSpatialSpec(),
+        label = "song-card-press",
+    )
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .aspectRatio(1f)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(shape)
+            .background(cs.surfaceContainerHigh)
+            .combinedClickable(
+                interactionSource = interaction,
+                indication = ripple(),
+                onClick = onClick,
+                onLongClick = onLongClick,
+            )
+    ) {
+        CardCover(track = track, modifier = Modifier.fillMaxSize())
+        // 底部渐变压暗，保证歌名 / 艺人在任何封面颜色上都读得清。
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        0f to Color.Transparent,
+                        0.55f to Color.Black.copy(alpha = 0.18f),
+                        1f to Color.Black.copy(alpha = 0.82f),
+                    )
+                )
+        )
+        if (playing && !selecting) {
+            Box(
+                Modifier
+                    .align(Alignment.TopStart)
+                    .padding(Space.x2)
+                    .size(26.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.38f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                PlayingBars(Color.White, Modifier.size(14.dp))
+            }
+        }
+        if (!selecting) {
+            Md3eIconButton(
+                onClick = onToggleFavorite,
+                contentDescription = if (favorite) "取消收藏" else "收藏",
+                variant = Md3eVariant.TEXT,
+                size = 32.dp,
+                contentColor = Color.White,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(Space.x1),
+                icon = { color -> FavoriteIcon(favorite, color = color, size = 19.dp) },
+            )
+        }
+        Column(
+            Modifier
+                .align(Alignment.BottomStart)
+                .fillMaxWidth()
+                .padding(horizontal = Space.x3, vertical = Space.x2 + Space.x1),
+        ) {
+            Text(
+                track.title,
+                style = MaterialTheme.typography.titleSmall,
+                color = Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                track.artist,
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White.copy(alpha = 0.82f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (selecting) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(
+                        if (picked) cs.primary.copy(alpha = 0.30f)
+                        else Color.Black.copy(alpha = 0.16f)
+                    )
+            )
+            Box(
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(Space.x2)
+                    .size(24.dp)
+                    .clip(CircleShape)
+                    .background(if (picked) cs.primary else Color.White.copy(alpha = 0.92f))
+                    .border(2.dp, Color.White, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (picked) CheckIcon(color = cs.onPrimary, size = 16.dp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun CardCover(track: Track, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val bitmap by produceState<ImageBitmap?>(
+        initialValue = TrackCovers.peek(track.id),
+        track.id,
+    ) {
+        value = TrackCovers.peek(track.id)
+        if (value == null) value = TrackCovers.load(context, track)
+    }
+    Box(modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh)) {
+        val image = bitmap
+        if (image != null) {
+            Image(
+                bitmap = image,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
         }
     }
 }

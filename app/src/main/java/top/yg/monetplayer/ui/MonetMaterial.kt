@@ -1,6 +1,7 @@
 package top.yg.monetplayer.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
@@ -119,6 +120,7 @@ fun GrainOverlay(alpha: Float = 0.05f, modifier: Modifier = Modifier) {
 fun AmbientBackdrop(
     motionTier: MotionTier = MotionTier.FULL,
     modifier: Modifier = Modifier,
+    wallpaper: WallpaperArt? = null,
     content: @Composable () -> Unit = {},
 ) {
     val cs = MaterialTheme.colorScheme
@@ -144,9 +146,42 @@ fun AmbientBackdrop(
                     }
                 )
         )
+        // 壁纸：低分辨率模糊图铺满，再压一层页面底色的竖向渐变，保证文字和浮层可读。
+        // 读不到壁纸图时退回壁纸主色做柔光；两者都没有，就还是原来的造型场。
+        val wallImage = wallpaper?.image
+        if (wallImage != null) {
+            Canvas(Modifier.fillMaxSize()) {
+                drawBlurFill(wallImage, 0.94f)
+                drawRect(
+                    Brush.verticalGradient(
+                        0f to cs.surfaceContainerLowest.copy(alpha = 0.22f),
+                        0.45f to cs.surfaceContainerLowest.copy(alpha = 0.38f),
+                        1f to cs.surfaceContainerLowest.copy(alpha = 0.84f),
+                    )
+                )
+            }
+        } else {
+            val primary = wallpaper?.primary
+            if (primary != null) {
+                Canvas(Modifier.fillMaxSize()) {
+                    drawWallpaperGlow(
+                        color = primary,
+                        center = Offset(size.width * 0.16f, size.height * 0.12f),
+                        radius = size.width * 0.95f,
+                        alpha = 0.42f,
+                    )
+                    drawWallpaperGlow(
+                        color = wallpaper.tertiary ?: wallpaper.secondary ?: primary,
+                        center = Offset(size.width * 0.88f, size.height * 0.70f),
+                        radius = size.width * 0.85f,
+                        alpha = 0.30f,
+                    )
+                }
+            }
+        }
         // 三档动效在背景上也有区别：灵动档保留完整的形状场，标准档只留主光，
         // 沉静档退回一张干净的渐变底——不是同一张画换弹簧参数。
-        if (motionTier != MotionTier.IMMERSIVE) {
+        if (wallImage == null && motionTier != MotionTier.IMMERSIVE) {
             AmbientShape(
                 shape = burst,
                 color = if (motionTier == MotionTier.FULL) cs.primaryContainer else cs.secondaryContainer,
@@ -161,7 +196,7 @@ fun AmbientBackdrop(
                 center = Offset(0.30f, 0.34f),
             )
         }
-        if (motionTier != MotionTier.IMMERSIVE) {
+        if (wallImage == null && motionTier != MotionTier.IMMERSIVE) {
             AmbientShape(
                 shape = cookie,
                 color = if (motionTier == MotionTier.FULL) cs.secondaryContainer else cs.surfaceContainerHigh,
@@ -173,7 +208,7 @@ fun AmbientBackdrop(
                 center = Offset(0.72f, 0.32f),
             )
         }
-        if (motionTier == MotionTier.FULL) {
+        if (wallImage == null && motionTier == MotionTier.FULL) {
             AmbientShape(
                 shape = clover,
                 color = cs.tertiaryContainer,
@@ -187,6 +222,30 @@ fun AmbientBackdrop(
         }
         content()
     }
+}
+
+/** 壁纸主色做成的柔光：没有壁纸图时仍让"颜色跟着壁纸走"。 */
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawWallpaperGlow(
+    color: Color,
+    center: Offset,
+    radius: Float,
+    alpha: Float,
+) {
+    if (radius <= 0f) return
+    drawCircle(
+        brush = Brush.radialGradient(
+            colorStops = arrayOf(
+                0f to color.copy(alpha = alpha),
+                0.42f to color.copy(alpha = alpha * 0.55f),
+                0.78f to color.copy(alpha = alpha * 0.16f),
+                1f to Color.Transparent,
+            ),
+            center = center,
+            radius = radius,
+        ),
+        radius = radius,
+        center = center,
+    )
 }
 
 /**

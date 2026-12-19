@@ -87,7 +87,7 @@ fun SettingsScreen(
     onSpec2025: (Boolean) -> Unit = {},
     songCount: Int = 0,
     scanning: Boolean = false,
-    version: String = "0.8.8.0",
+    version: String = "0.9.0",
     onRescan: () -> Unit = {},
     onImport: () -> Unit = {},
     modifier: Modifier = Modifier,
@@ -186,7 +186,7 @@ fun SettingsScreen(
                 index = 2,
                 count = 3,
                 title = "动态取色",
-                supporting = "使用系统壁纸生成配色",
+                supporting = "使用系统壁纸生成配色与模糊背景",
                 checked = appearance.useWallpaperMonet,
                 onCheckedChange = onWallpaperMonet,
             )

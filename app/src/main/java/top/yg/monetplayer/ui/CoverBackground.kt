@@ -144,7 +144,7 @@ private fun DrawScope.drawBackdrop(s: BackdropSnapshot) {
     )
 }
 
-private fun DrawScope.drawBlurFill(img: ImageBitmap, alpha: Float) {
+internal fun DrawScope.drawBlurFill(img: ImageBitmap, alpha: Float) {
     val scale = max(size.width / img.width, size.height / img.height)
     val w = (img.width * scale).toInt().coerceAtLeast(1)
     val h = (img.height * scale).toInt().coerceAtLeast(1)

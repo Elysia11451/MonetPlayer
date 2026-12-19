@@ -64,7 +64,7 @@ enum class HomeTab { HOME, LIBRARY, SEARCH, SETTINGS }
  *
  * From M3：NavigationBar 容器高度 64dp（M3E 的 flexible navigation bar 也是 64dp）。
  * 我的设计决定（M3 没有给带三个目的地的浮动导航条尺寸）：
- * - 容器不拉满整屏：收成 288dp 宽的居中胶囊（每格 96dp），
+ * - 容器与迷你播放条同宽：左右各留 16dp，与迷你条一样是一条横跨页面的悬浮胶囊；
  *   底下离系统手势区 12dp；阴影、渐变与边缘高光让它浮在页面之上。
  * - 屏幕内容继续铺到导航条后面，靠各自的底部 contentPadding 让出空间；
  *   导航条不再参与内容区的裁剪。
@@ -74,8 +74,6 @@ object NavBarMetrics {
     val height = 64.dp
     /** 悬浮栏与屏幕底部手势区的间距；导航条不再贴死底边。 */
     val margin = 12.dp
-    /** 三格共 288dp（每格 96dp，仍是 4dp 栅格）；这是设计决定，不是 M3 token。 */
-    val width = 288.dp
     val shape: Shape = capsuleShape()
 }
 
@@ -106,11 +104,12 @@ fun MonetBottomBar(
     val selectNow = rememberUpdatedState(onSelect)
     Box(
         modifier
-            .width(NavBarMetrics.width)
+            .fillMaxWidth()
             .windowInsetsPadding(
                 WindowInsets.systemBars.only(WindowInsetsSides.Bottom)
             )
             .padding(bottom = NavBarMetrics.margin)
+            .padding(horizontal = Page.horizontal)
             .onSizeChanged { barWidth = it.width }
             .pointerInput(Unit) {
                 var lastPick = -1
