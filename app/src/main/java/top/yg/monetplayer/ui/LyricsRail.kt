@@ -75,9 +75,12 @@ data class LyricUi(
  * 三档的差别只在**幅度**（字号差多少、缩放多少、暗多少），排布完全一样。
  *
  * 三档的幅度：
- *   灵动 22sp ↔ 15sp，缩放 1 ↔ 0.90，透明度 1 ↔ 0.42（换行时弹得看得见）
- *   标准 19sp ↔ 16sp，缩放 1 ↔ 0.97，透明度 1 ↔ 0.58
+ *   灵动 22sp ↔ 15sp，缩放 1 ↔ 0.90，透明度 1 ↔ 0.58（换行时弹得看得见）
+ *   标准 19sp ↔ 16sp，缩放 1 ↔ 0.97，透明度 1 ↔ 0.68
  *   沉浸 19sp ↔ 16sp，不缩放、透明度只变一点（系统里"减少动画"的人要的就是这个）
+ *
+ * 非当前行用 onSurface（而不是更暗的 onSurfaceVariant）叠透明度：
+ * 歌词是播放页的主体内容，未唱到的行也得读得清，不能只是"隐约可见"。
  *
  * 滚动与换行都用 [M3Motion.beatSpec]——和整页律动、封面落位是同一支弹簧，
  * 所以同一屏里只有一种弹动节奏。
@@ -129,7 +132,7 @@ fun LyricsRail(
     val calm = tier == MotionTier.IMMERSIVE
     val state = rememberLazyListState()
     val active = ui.activeIndex.coerceIn(0, lines.lastIndex)
-    val dim = MaterialTheme.colorScheme.onSurfaceVariant
+    val dim = MaterialTheme.colorScheme.onSurface
     // 播放进度每 220ms 变一次。做成 State 往下一层传，真正读它的是绘制阶段的
     // lambda —— 这样心跳不会把整条歌词链重组一遍（之前就是这么卡住的）。
     val now = rememberUpdatedState(positionMs)
@@ -214,9 +217,9 @@ private fun LyricRow(
         MotionTier.IMMERSIVE -> 1f
     }
     val idleAlpha = when (tier) {
-        MotionTier.FULL -> 0.36f
-        MotionTier.STANDARD -> 0.52f
-        MotionTier.IMMERSIVE -> 0.62f
+        MotionTier.FULL -> 0.58f
+        MotionTier.STANDARD -> 0.68f
+        MotionTier.IMMERSIVE -> 0.78f
     }
     // 字号是"空间"：当前行是大字，换行时用同一支弹簧长过去。
     // 字重是离散量（十档），插值出来的中间值没有意义，所以只切不插。
@@ -279,7 +282,7 @@ private fun LyricRow(
                 text = tr,
                 fontSize = 13.sp,
                 lineHeight = 18.sp,
-                color = dim.copy(alpha = if (active) 0.72f else 0.42f),
+                color = dim.copy(alpha = if (active) 0.82f else 0.62f),
                 textAlign = TextAlign.Center,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -301,14 +304,14 @@ private fun PlainLyric(lines: List<LyricLine>, modifier: Modifier) {
                 Text(
                     lines[i].text,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.82f),
                     modifier = Modifier.padding(vertical = 5.dp),
                 )
                 lines[i].translation?.takeIf { it.isNotBlank() }?.let {
                     Text(
                         it,
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.66f),
                     )
                 }
             }
@@ -391,7 +394,7 @@ private fun CharsLine(
             Text(
                 text = line.text,
                 style = style,
-                color = cs.onSurface.copy(alpha = 0.26f),
+                color = cs.onSurface.copy(alpha = 0.40f),
                 textAlign = TextAlign.Center,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -456,7 +459,7 @@ private fun CharsLine(
                 text = tr,
                 fontSize = 14.sp,
                 lineHeight = 19.sp,
-                color = cs.onSurfaceVariant.copy(alpha = 0.62f),
+                color = cs.onSurfaceVariant.copy(alpha = 0.78f),
                 textAlign = TextAlign.Center,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

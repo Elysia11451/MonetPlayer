@@ -630,6 +630,8 @@ fun NeteasePlaylistDetailScreen(
     var loading by remember(playlist.id) { mutableStateOf(true) }
     var error by remember(playlist.id) { mutableStateOf<String?>(null) }
     var reload by remember { mutableIntStateOf(0) }
+    // 和本地歌单详情一致：默认封面卡片，标题栏的图标切回列表。
+    var cardView by remember(playlist.id) { mutableStateOf(true) }
 
     LaunchedEffect(playlist.id, reload) {
         loading = tracks.isEmpty()
@@ -670,6 +672,15 @@ fun NeteasePlaylistDetailScreen(
                 modifier = Modifier.weight(1f),
             )
             if (tracks.isNotEmpty()) {
+                Md3eIconButton(
+                    onClick = { cardView = !cardView },
+                    contentDescription = if (cardView) "切换为列表" else "切换为卡片",
+                    size = 40.dp,
+                    icon = { color ->
+                        if (cardView) ViewListIcon(color, size = 22.dp)
+                        else GridViewIcon(color, size = 22.dp)
+                    },
+                )
                 Md3eIconButton(
                     onClick = { onPlay(tracks, 0) },
                     contentDescription = "播放全部",
@@ -714,25 +725,44 @@ fun NeteasePlaylistDetailScreen(
                 )
             }
 
-            else -> LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .scrollEdgeBlur(top = false, bottom = true),
-                contentPadding = PaddingValues(
+            else -> {
+                val contentPadding = PaddingValues(
                     start = Page.horizontal,
                     end = Page.horizontal,
                     top = Space.x2,
                     bottom = maxOf(Space.x8 * 3, LocalHomeBottomPadding.current + Space.x4),
-                ),
-                verticalArrangement = Arrangement.spacedBy(CardTokens.gap),
-            ) {
-                lazyItemsIndexed(tracks, key = { _, t -> t.id }) { index, track ->
-                    TrackRow(
-                        track = track,
-                        playing = track.id == currentId,
-                        onClick = { onPlay(tracks, index) },
-                        elevation = tier != MotionTier.IMMERSIVE,
+                )
+                if (cardView) {
+                    SongCardGrid(
+                        items = tracks,
+                        currentId = currentId,
+                        favoriteSet = emptySet(),
+                        selecting = false,
+                        picked = emptyMap(),
+                        onToggleFavorite = {},
+                        onTogglePick = {},
+                        onPlay = { index -> onPlay(tracks, index) },
+                        onLongPress = {},
+                        contentPadding = contentPadding,
+                        showFavorite = false,
                     )
+                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .scrollEdgeBlur(top = false, bottom = true),
+                        contentPadding = contentPadding,
+                        verticalArrangement = Arrangement.spacedBy(CardTokens.gap),
+                    ) {
+                        lazyItemsIndexed(tracks, key = { _, t -> t.id }) { index, track ->
+                            TrackRow(
+                                track = track,
+                                playing = track.id == currentId,
+                                onClick = { onPlay(tracks, index) },
+                                elevation = tier != MotionTier.IMMERSIVE,
+                            )
+                        }
+                    }
                 }
             }
         }

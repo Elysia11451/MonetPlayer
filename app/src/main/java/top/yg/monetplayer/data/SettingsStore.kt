@@ -50,8 +50,8 @@ class SettingsStore(private val context: Context) {
         Appearance(
             cardRadius = RadiusSteps.snap(p[K_RADIUS] ?: 12),
             spec2025 = p[K_SPEC25] ?: true,
-            // 默认**不跟**系统壁纸：内置色板更饱和，系统取色在多数机器上会压成一片灰。
-            useWallpaperMonet = p[K_MONET] ?: false,
+            // 默认跟随系统壁纸：应用背景已经是模糊壁纸，配色一起跟着走才是一个整体。
+            useWallpaperMonet = p[K_MONET] ?: true,
             // 默认跟随封面：播放页取色必须能看出是"这首歌的颜色"
             coverAsSeed = p[K_SEED] ?: true,
             dark = p[K_DARK] ?: true,
