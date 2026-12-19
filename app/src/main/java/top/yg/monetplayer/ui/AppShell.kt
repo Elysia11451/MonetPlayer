@@ -3,6 +3,7 @@ package top.yg.monetplayer.ui
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -25,7 +26,6 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
@@ -37,7 +37,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
@@ -63,9 +63,9 @@ enum class HomeTab { HOME, LIBRARY, SEARCH, SETTINGS }
  * 图标 24dp、labelMedium。
  *
  * From M3：NavigationBar 容器高度 64dp（M3E 的 flexible navigation bar 也是 64dp）。
- * 我的设计决定（M3 没有给两目的地的浮动导航条尺寸）：
- * - 只有两个目的地，容器不拉满整屏：收成 208dp 宽的居中胶囊（每格 104dp），
- *   底下只离系统手势区 4dp，不再像一块横在屏幕上的大板。
+ * 我的设计决定（M3 没有给带三个目的地的浮动导航条尺寸）：
+ * - 容器不拉满整屏：收成 288dp 宽的居中胶囊（每格 96dp），
+ *   底下离系统手势区 12dp；阴影、渐变与边缘高光让它浮在页面之上。
  * - 屏幕内容继续铺到导航条后面，靠各自的底部 contentPadding 让出空间；
  *   导航条不再参与内容区的裁剪。
  */
@@ -73,8 +73,7 @@ object NavBarMetrics {
     /** M3 NavigationBar ContainerHeight token，不改。 */
     val height = 64.dp
     /** 悬浮栏与屏幕底部手势区的间距；导航条不再贴死底边。 */
-    val margin = 8.dp
-    val horizontalMargin = Page.horizontal
+    val margin = 12.dp
     /** 三格共 288dp（每格 96dp，仍是 4dp 栅格）；这是设计决定，不是 M3 token。 */
     val width = 288.dp
     val shape: Shape = capsuleShape()
@@ -89,7 +88,7 @@ val LocalHomeBottomPadding = staticCompositionLocalOf<Dp> { 0.dp }
 /**
  * 底部导航：按 M3 NavigationBar 的几何自己排三格。
  *
- * 容器贴屏幕底边铺满、surface container 角色、无阴影、选中项用
+ * 容器是居中的 288dp 悬浮胶囊：浅阴影 + 竖向渐变 + 边缘高光，选中项用
  * secondary container 胶囊指示器。三格用 Row 的 weight 等分，
  * 不依赖 ShortNavigationBar 的测量策略（那套在本机上只量出了第一格）。
  * 额外支持长按后横向拖动直接切换目的地（用户要求），仍然不是整页横滑。
@@ -102,14 +101,12 @@ fun MonetBottomBar(
 ) {
     val haptics = LocalHapticFeedback.current
     val cs = MaterialTheme.colorScheme
-    val tier = LocalMotionTier.current
     var barWidth by remember { mutableIntStateOf(0) }
     val widthNow = rememberUpdatedState(barWidth)
     val selectNow = rememberUpdatedState(onSelect)
     Box(
         modifier
-            .fillMaxWidth()
-            .padding(horizontal = NavBarMetrics.horizontalMargin)
+            .width(NavBarMetrics.width)
             .windowInsetsPadding(
                 WindowInsets.systemBars.only(WindowInsetsSides.Bottom)
             )
@@ -142,25 +139,17 @@ fun MonetBottomBar(
                 )
             },
     ) {
-        Surface(
-            modifier = Modifier
+        Box(
+            Modifier
                 .fillMaxWidth()
                 .height(NavBarMetrics.height)
-                // 阴影层级沿用迷你播放条的语言：灵动档才有浮起，标准档一层浅影，沉浸档纯色面。
-                .then(
-                    if (tier == MotionTier.IMMERSIVE) Modifier else Modifier.shadow(
-                        elevation = if (tier == MotionTier.FULL) 3.dp else 1.dp,
-                        shape = NavBarMetrics.shape,
-                        clip = false,
-                        ambientColor = cs.scrim.copy(alpha = 0.18f),
-                        spotColor = cs.scrim.copy(alpha = 0.22f),
-                    )
-                ),
-            color = cs.surfaceContainerHigh,
-            contentColor = cs.onSurface,
-            tonalElevation = 0.dp,
-            shadowElevation = 0.dp,
-            shape = NavBarMetrics.shape,
+                .floatingShadow(NavBarMetrics.shape, elevation = 10.dp)
+                .clip(NavBarMetrics.shape)
+                .background(
+                    floatingSurfaceBrush(cs.surfaceContainerHigh),
+                    NavBarMetrics.shape,
+                )
+                .border(1.dp, floatingEdgeBrush(), NavBarMetrics.shape),
         ) {
             Row(
                 modifier = Modifier

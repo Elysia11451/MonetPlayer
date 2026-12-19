@@ -3,6 +3,7 @@ package top.yg.monetplayer.ui
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -28,7 +29,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
@@ -49,7 +49,7 @@ object MiniPlayerMetrics {
     val shape = Corner.xl
     val cover = 48.dp
     val padding = Space.x2
-    val bottomGap = Space.x1
+    val bottomGap = Space.x2
     val navBarHeight = NavBarMetrics.margin + NavBarMetrics.height
 }
 
@@ -79,7 +79,6 @@ fun MiniPlayer(
 ) {
     val shape = remember { smoothShape(MiniPlayerMetrics.shape) }
     val range = expandRangePx.coerceAtLeast(1f)
-    val tier = LocalMotionTier.current
 
     val coverShared = if (sharedScope != null && avScope != null) {
         with(sharedScope) {
@@ -99,15 +98,7 @@ fun MiniPlayer(
             .fillMaxWidth()
             .height(MiniPlayerMetrics.height)
             .padding(horizontal = Page.horizontal)
-            .then(
-                if (tier == MotionTier.IMMERSIVE) Modifier else Modifier.shadow(
-                    elevation = if (tier == MotionTier.FULL) 3.dp else 1.dp,
-                    shape = shape,
-                    clip = false,
-                    ambientColor = MaterialTheme.colorScheme.scrim.copy(alpha = 0.18f),
-                    spotColor = MaterialTheme.colorScheme.scrim.copy(alpha = 0.22f),
-                )
-            )
+            .floatingShadow(shape, elevation = 12.dp)
             .clip(shape)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
@@ -205,11 +196,13 @@ fun MiniPlayerSurface(
             MotionTier.STANDARD -> cs.surfaceContainer
             MotionTier.IMMERSIVE -> cs.surfaceContainerLow
         }
+        val shape = remember { smoothShape(MiniPlayerMetrics.shape) }
         Box(
             modifier
-                .clip(smoothShape(MiniPlayerMetrics.shape))
-                // 层级用表面色调表达，不靠半透明玻璃；文字对比度由角色配对保证。
-                .background(surface)
+                .clip(shape)
+                // 面本身仍用 role 颜色；渐变和高光只增加厚度，不牺牲文字对比度。
+                .background(floatingSurfaceBrush(surface), shape)
+                .border(1.dp, floatingEdgeBrush(), shape)
         ) {
             Row(
                 Modifier
