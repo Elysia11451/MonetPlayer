@@ -119,7 +119,7 @@ private const val PLAYLIST_LIMIT = 12
 /**
  * 一级首页：网易云推荐。
  *
- * 结构：横向搜索条 + 刷新 → 每日推荐 → 推荐歌单。
+ * 结构：可折叠的大标题顶栏 → 搜索胶囊 → 每日推荐歌曲 → 推荐歌单。
  * “我的歌单”属于第二页「歌单」，首页只留发现内容。
  *
  * 三档动效不是只换弹簧：灵动档用大标题折叠 + 错峰入场 + 按压形变；
@@ -240,7 +240,7 @@ fun NeteaseHomeScreen(
             backgroundColor(cs.surfaceContainerLowest.copy(alpha = 0.55f))
         }
     }
-    val searchRow: @Composable () -> Unit = {
+    val actions: @Composable () -> Unit = {
         Box(
             Modifier
                 .fillMaxWidth()
@@ -258,15 +258,14 @@ fun NeteaseHomeScreen(
                 horizontalArrangement = Arrangement.spacedBy(Space.x2),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+            // 保留 0.8.7 的「整条搜索框 + 刷新」布局，但去掉悬浮玻璃层：
+            // 只用一个 surfaceContainerHigh 胶囊，和页面底干净地分层。
             Row(
                 Modifier
                     .weight(1f)
                     .height(56.dp)
-                    .floatingPanel(
-                        shape = capsuleShape(),
-                        elevation = 8.dp,
-                        container = cs.surfaceContainerHigh,
-                    )
+                    .clip(capsuleShape())
+                    .background(cs.surfaceContainerHigh)
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = ripple(),
@@ -285,31 +284,20 @@ fun NeteaseHomeScreen(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            Box(
-                Modifier
-                    .size(56.dp)
-                    .floatingPanel(
-                        shape = capsuleShape(),
-                        elevation = 8.dp,
-                        container = cs.secondaryContainer,
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
-                Md3eIconButton(
-                    onClick = refresh,
-                    contentDescription = "刷新推荐",
-                    variant = Md3eVariant.TEXT,
-                    size = 56.dp,
-                    enabled = !state.loading,
-                    contentColor = cs.onSecondaryContainer,
-                    icon = { c ->
-                        Box(Modifier.graphicsLayer { rotationZ = rotation.value }) {
-                            RefreshIcon(c, size = 22.dp)
-                        }
-                    },
-                )
+            Md3eIconButton(
+                onClick = refresh,
+                contentDescription = "刷新推荐",
+                variant = if (tier == MotionTier.IMMERSIVE) Md3eVariant.TONAL
+                else Md3eVariant.FILLED,
+                size = 56.dp,
+                enabled = !state.loading,
+                icon = { c ->
+                    Box(Modifier.graphicsLayer { rotationZ = rotation.value }) {
+                        RefreshIcon(c, size = 22.dp)
+                    }
+                },
+            )
             }
-        }
         }
     }
 
@@ -351,7 +339,7 @@ fun NeteaseHomeScreen(
                 containerColor = Color.Transparent,
                 contentWindowInsets = WindowInsets(0, 0, 0, 0),
                 topBar = {
-                    searchRow()
+                    actions()
                 },
             ) { inner ->
                 val topPad = inner.calculateTopPadding() + Space.x2
@@ -459,7 +447,11 @@ fun NeteaseHomeScreen(
 
                                 if (state.recs.isNotEmpty()) {
                                     item(key = "rec-head", contentType = "section") {
-                                        HomeSectionHeader(title = "推荐歌单")
+                                        Spacer(Modifier.height(Space.x3))
+                                        HomeSectionHeader(
+                                            title = "推荐歌单",
+                                            subtitle = "按你的口味挑选",
+                                        )
                                     }
                                     items(
                                         items = state.recs.chunked(recColumns),
@@ -508,10 +500,26 @@ private fun DailyHero(
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(top = Space.x2, bottom = Space.x2),
+            .padding(top = Space.x3, bottom = Space.x2)
+            .clip(smoothShape(Corner.xl))
+            .background(cs.surfaceContainerHigh)
+            .padding(Space.x5),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
+            Box(
+                Modifier
+                    .clip(capsuleShape())
+                    .background(cs.primaryContainer)
+                    .padding(horizontal = Space.x2, vertical = 2.dp),
+            ) {
+                Text(
+                    "为你挑选",
+                    style = MaterialTheme.typography.labelSmallEmphasized,
+                    color = cs.onPrimaryContainer,
+                )
+            }
+            Spacer(Modifier.height(Space.x2))
             Text(
                 "每日推荐",
                 style = MaterialTheme.typography.headlineLargeEmphasized,
@@ -530,8 +538,8 @@ private fun DailyHero(
             onClick = onPlay,
             contentDescription = "播放全部每日推荐",
             variant = Md3eVariant.FILLED,
-            size = 56.dp,
-            icon = { c -> PlayIcon(color = c, size = 24.dp) },
+            size = 64.dp,
+            icon = { c -> PlayIcon(color = c, size = 28.dp) },
         )
     }
 }
@@ -539,6 +547,7 @@ private fun DailyHero(
 @Composable
 private fun HomeSectionHeader(
     title: String,
+    subtitle: String? = null,
     actionText: String? = null,
     onAction: (() -> Unit)? = null,
 ) {
@@ -555,6 +564,14 @@ private fun HomeSectionHeader(
                 style = MaterialTheme.typography.headlineSmallEmphasized,
                 color = cs.onSurface,
             )
+            if (subtitle != null) {
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = cs.onSurfaceVariant,
+                )
+            }
         }
         if (actionText != null && onAction != null) {
             Md3eButton(
@@ -615,17 +632,22 @@ fun NeteasePlaylistCard(
                 contentDescription = playlist.name,
                 modifier = Modifier.fillMaxSize(),
             )
-            if (playlist.specialType == 5 || playlist.name.contains("我喜欢的音乐")) {
-                Box(
-                    Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(Space.x2)
-                        .size(28.dp)
-                        .clip(CircleShape)
-                        .background(cs.error),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    FavoriteIcon(true, color = cs.onError, size = 14.dp)
+            Box(
+                Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(Space.x2)
+                    .size(32.dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (playlist.specialType == 5 || playlist.name.contains("我喜欢的音乐"))
+                            cs.error else cs.primary
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (playlist.specialType == 5 || playlist.name.contains("我喜欢的音乐")) {
+                    FavoriteIcon(true, color = cs.onError, size = 16.dp)
+                } else {
+                    PlayIcon(cs.onPrimary, size = 16.dp)
                 }
             }
         }
@@ -639,12 +661,29 @@ fun NeteasePlaylistCard(
             modifier = Modifier.padding(horizontal = Space.x1),
         )
         Spacer(Modifier.height(2.dp))
-        Text(
-            "${playlist.trackCount} 首",
-            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-            color = cs.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = Space.x1),
-        )
+        if (tier == MotionTier.IMMERSIVE) {
+            Text(
+                "${playlist.trackCount} 首",
+                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                color = cs.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = Space.x1),
+            )
+        } else {
+            Box(
+                Modifier
+                    .padding(horizontal = Space.x1)
+                    .clip(CircleShape)
+                    .background(cs.tertiaryContainer)
+                    .padding(horizontal = Space.x2, vertical = 2.dp),
+            ) {
+                Text(
+                    "${playlist.trackCount} 首",
+                    style = MaterialTheme.typography.labelSmallEmphasized
+                        .copy(fontFeatureSettings = "tnum"),
+                    color = cs.onTertiaryContainer,
+                )
+            }
+        }
     }
 }
 
@@ -662,8 +701,6 @@ fun NeteasePlaylistDetailScreen(
     var loading by remember(playlist.id) { mutableStateOf(true) }
     var error by remember(playlist.id) { mutableStateOf<String?>(null) }
     var reload by remember { mutableIntStateOf(0) }
-    // 和本地歌单详情一致：默认封面卡片，标题栏的图标切回列表。
-    var cardView by remember(playlist.id) { mutableStateOf(true) }
     val listState = rememberLazyListState()
     val scrolled = rememberListScrolled(listState)
 
@@ -706,15 +743,6 @@ fun NeteasePlaylistDetailScreen(
                 modifier = Modifier.weight(1f),
             )
             if (tracks.isNotEmpty()) {
-                Md3eIconButton(
-                    onClick = { cardView = !cardView },
-                    contentDescription = if (cardView) "切换为列表" else "切换为卡片",
-                    size = 40.dp,
-                    icon = { color ->
-                        if (cardView) ViewListIcon(color, size = 22.dp)
-                        else GridViewIcon(color, size = 22.dp)
-                    },
-                )
                 Md3eIconButton(
                     onClick = { onPlay(tracks, 0) },
                     contentDescription = "播放全部",
@@ -759,58 +787,39 @@ fun NeteasePlaylistDetailScreen(
                 )
             }
 
-            else -> {
-                val contentPadding = PaddingValues(
-                    start = Page.horizontal,
-                    end = Page.horizontal,
-                    top = Space.x2,
-                    bottom = maxOf(Space.x8 * 3, LocalHomeBottomPadding.current + Space.x4),
-                )
-                if (cardView) {
-                    SongCardGrid(
-                        items = tracks,
-                        currentId = currentId,
-                        favoriteSet = emptySet(),
-                        selecting = false,
-                        picked = emptyMap(),
-                        onToggleFavorite = {},
-                        onTogglePick = {},
-                        onPlay = { index -> onPlay(tracks, index) },
-                        onLongPress = {},
-                        contentPadding = contentPadding,
-                        showFavorite = false,
-                    )
-                } else {
-                    Box(Modifier.fillMaxSize()) {
-                        LazyColumn(
-                            state = listState,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .scrollEdgeBlur(top = scrolled, bottom = true),
-                            contentPadding = contentPadding,
-                            verticalArrangement = Arrangement.spacedBy(CardTokens.gap),
-                        ) {
-                            lazyItemsIndexed(
-                                tracks,
-                                key = { _, t -> t.id },
-                                contentType = { _, _ -> "track-row" },
-                            ) { index, track ->
-                                TrackRow(
-                                    track = track,
-                                    playing = track.id == currentId,
-                                    onClick = { onPlay(tracks, index) },
-                                    elevation = tier != MotionTier.IMMERSIVE,
-                                )
-                            }
-                        }
-                        TopEdgeScrim(
-                            visible = scrolled,
-                            modifier = Modifier
-                                .align(Alignment.TopCenter)
-                                .height(Space.x6),
+            else -> Box(Modifier.fillMaxSize()) {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .scrollEdgeBlur(top = scrolled, bottom = true),
+                    contentPadding = PaddingValues(
+                        start = Page.horizontal,
+                        end = Page.horizontal,
+                        top = Space.x2,
+                        bottom = maxOf(Space.x8 * 3, LocalHomeBottomPadding.current + Space.x4),
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(CardTokens.gap),
+                ) {
+                    lazyItemsIndexed(
+                        tracks,
+                        key = { _, t -> t.id },
+                        contentType = { _, _ -> "track-row" },
+                    ) { index, track ->
+                        TrackRow(
+                            track = track,
+                            playing = track.id == currentId,
+                            onClick = { onPlay(tracks, index) },
+                            elevation = tier != MotionTier.IMMERSIVE,
                         )
                     }
                 }
+                TopEdgeScrim(
+                    visible = scrolled,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .height(Space.x6),
+                )
             }
         }
     }

@@ -51,10 +51,6 @@ android {
     packaging {
         resources.excludes += setOf("/META-INF/{AL2.0,LGPL2.1}")
     }
-
-    testOptions {
-        unitTests.isReturnDefaultValues = true
-    }
 }
 
 kotlin {
@@ -96,6 +92,4 @@ dependencies {
     implementation(libs.media3.datasource)
     implementation(libs.media3.common)
     implementation(libs.media3.ui)
-
-    testImplementation("junit:junit:4.13.2")
 }

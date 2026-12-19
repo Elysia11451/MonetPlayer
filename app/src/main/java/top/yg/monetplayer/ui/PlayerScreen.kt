@@ -1,11 +1,9 @@
 package top.yg.monetplayer.ui
 
 import androidx.activity.compose.BackHandler
-import android.content.res.Configuration
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SharedTransitionScope
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -21,11 +19,11 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.animation.core.animate
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -73,9 +71,8 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.geometry.Rect
@@ -104,11 +101,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.progressBarRangeInfo
-import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -163,8 +159,6 @@ fun PlayerScreen(
     onToggleFavorite: () -> Unit = {},
     onRemoveQueue: (Int) -> Unit = {},
     onMoveQueue: (Int, Int) -> Unit = { _, _ -> },
-    landscapeMode: Boolean = false,
-    onToggleLandscape: () -> Unit = {},
     origin: Rect? = null,
     visible: Boolean = true,
     sharedScope: SharedTransitionScope? = null,
@@ -172,12 +166,8 @@ fun PlayerScreen(
     modifier: Modifier = Modifier,
 ) {
     val t: Track? = ui.current
-    // 600dp 是 M3 的 medium 断点：平板用左右两栏。
-    // 手机横屏（高度不足 480dp）另走一套紧凑横屏布局，不和真平板共用栏宽。
-    val config = LocalConfiguration.current
-    val shortLandscape = config.orientation == Configuration.ORIENTATION_LANDSCAPE &&
-        config.screenHeightDp < 480
-    val tablet = config.screenWidthDp >= 600 && config.screenHeightDp >= 480
+    // 600dp 是 M3 的 medium 断点：平板 / 横屏展开态用左右分栏，手机保持单栏。
+    val tablet = LocalConfiguration.current.screenWidthDp >= 600
     val full = tier == MotionTier.FULL
     // 沉浸模式：页面只留 封面 / 进度条 / 上一首-播放-下一首
     val immersive = tier == MotionTier.IMMERSIVE
@@ -196,8 +186,6 @@ fun PlayerScreen(
     var lyricsMode by remember { mutableStateOf(false) }
     // 歌词态里单击歌词：只留下歌词，进度/传输键/顶栏淡出。
     var lyricsMinimal by remember { mutableStateOf(false) }
-    // 手指正在歌词区滑动：暂停时也能让背景流光短暂亮起，继续播放时本来就常亮。
-    var lyricsTouching by remember { mutableStateOf(false) }
     var showQueue by remember { mutableStateOf(false) }
     // 放不出来的提示只在界面上停 3.5 秒：控制器那边一切歌就会清掉，不留着吓人
     var errorMsg by remember { mutableStateOf<String?>(null) }
@@ -271,11 +259,10 @@ fun PlayerScreen(
     val scheme = rememberSongScheme(shown, useCoverSeed, spec2025)
     val cs = scheme
     val outerDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    // 经典设计不创建黑胶 / 律动声波，也不走律动进度条；律动设计保持原样。
     val lively = playerAnimation == PlayerAnimationStyle.LIVELY
 
-    // 黑胶：进入播放页时从封面后滑出；播放时匀速旋转。
-    // 角度只写进 graphicsLayer / Canvas，不触发整页重组。
+    // 律动设计：黑胶进入页面时从封面后滑出，播放时匀速旋转。
+    // 角度只写进 graphicsLayer，不触发重组；经典设计完全不创建这些动画。
     val vinylOut = remember { Animatable(0f) }
     val vinylAngle = remember { mutableFloatStateOf(0f) }
     LaunchedEffect(visible, shown?.id, lively) {
@@ -369,11 +356,10 @@ fun PlayerScreen(
     BackHandler(enabled = visible) {
         MonetTrace.log("player:back lyrics=$lyricsMode flying=${flying != null}")
         when {
-            lyricsMode && !tablet && !shortLandscape -> {
+            lyricsMode && !tablet -> {
                 lyricsMinimal = false
                 lyricsMode = false
             }
-            landscapeMode -> onToggleLandscape()
             flying == null -> onBack()
         }
     }
@@ -405,8 +391,8 @@ fun PlayerScreen(
             errorMsg = null
         }
     }
-    LaunchedEffect(tablet, shortLandscape) {
-        if (tablet || shortLandscape) {
+    LaunchedEffect(tablet) {
+        if (tablet) {
             lyricsMode = false
             lyricsMinimal = false
         }
@@ -425,20 +411,16 @@ fun PlayerScreen(
         // 系统返回边缘起手。标准/沉浸档不在这里横滑，保持原尺寸。
         val coverGutter = if (full) Space.x5 else 0.dp
         val tabletPaneWidth = if (tablet) (inner - Space.x6) * 0.46f else inner
-        val landscapeLeftWidth = (inner - Space.x6) * 0.40f
-        // 律动设计的封面右侧要留出黑胶滑出的位置：组合宽度约为封面的 1.28 倍。
-        val coverFactor = if (lively) 1.28f else 1f
-        val coverSide = when {
-            shortLandscape -> minOf(landscapeLeftWidth / coverFactor, maxHeight * 0.66f)
-            tablet -> minOf((tabletPaneWidth - coverGutter * 2) / coverFactor, maxHeight * 0.46f)
-            else -> minOf(inner / coverFactor, maxHeight * if (immersive) 0.46f else 0.42f)
-        }.coerceAtLeast(96.dp)
-        val coverPx = with(density) { coverSide.toPx() }
-        val coverShiftPx = coverPx * 0.14f
-        val vinylSlidePx = coverPx * 0.22f
+        val coverMax = maxHeight * if (tablet) 0.46f else if (immersive) 0.50f else 0.42f
+        // 律动设计的黑胶要从封面右侧滑出，组合宽度约为封面的 1.28 倍。
+        val coverSide = if (lively) {
+            minOf((tabletPaneWidth - coverGutter * 2) / 1.28f, coverMax).coerceAtLeast(96.dp)
+        } else {
+            minOf(tabletPaneWidth - coverGutter * 2, coverMax)
+        }
+        val coverShiftPx = with(density) { coverSide.toPx() } * 0.14f
+        val vinylSlidePx = with(density) { coverSide.toPx() } * 0.22f
         val vinylDiameter = coverSide * 0.84f
-        val coverRadius = currentCoverRadius(coverSide)
-        val coverShape = remember(coverRadius) { smoothShape(coverRadius) }
         val thumbSide = 40.dp
 
         // 迷你条的封面落点（本页 root 的局部坐标）。Home 里迷你条的几何与这里共用
@@ -555,10 +537,6 @@ fun PlayerScreen(
                         coverCenter = { coverBoxBounds.center - rootOrigin },
                         modifier = Modifier.fillMaxSize(),
                     )
-                    PlayerFlowAura(
-                        active = ui.isPlaying || lyricsTouching,
-                        modifier = Modifier.fillMaxSize(),
-                    )
                     Box(
                         Modifier
                             .fillMaxSize()
@@ -581,7 +559,7 @@ fun PlayerScreen(
         ) {
         AnimatedContent(
             // 平板始终是左右两栏：左封面、右歌词；手机才在专辑页/歌词页之间切换。
-            targetState = !tablet && !shortLandscape && lyricsMode,
+            targetState = !tablet && lyricsMode,
             transitionSpec = {
                 if (targetState) {
                     // 进歌词：透明度走 effects，位移走 spatial；同屏进出不做缩放
@@ -605,90 +583,6 @@ fun PlayerScreen(
                     shapes = MaterialTheme.shapes,
                     typography = MaterialTheme.typography,
                 ) {
-                    // 封面舞台：竖屏、平板、手机横屏共用。黑胶从封面右后方滑出，
-                    // 组合整体宽度约为封面的 1.28 倍；位移量由外层按封面尺寸算好。
-                    val coverStage: @Composable (Modifier) -> Unit = { stageModifier ->
-                        Box(
-                            stageModifier
-                                .fillMaxWidth()
-                                .height(coverSide),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            // 黑胶在封面后面：先画唱片，封面再盖住它的左半边。
-                            // 只有律动设计有黑胶，经典设计不创建这张唱片。
-                            if (lively) {
-                                VinylDisc(
-                                    track = shown,
-                                    diameter = vinylDiameter,
-                                    reveal = { vinylOut.value },
-                                    slidePx = vinylSlidePx,
-                                    rotation = { vinylAngle.floatValue },
-                                    modifier = Modifier.graphicsLayer {
-                                        alpha = if (flying == null) 1f else 0f
-                                    },
-                                )
-                            }
-                            // 封面外再托一层同样圆角的底板：阴影落在 Pager 的裁剪区外，
-                            // 滑动的封面本体和底下的光晕都不会被 Pager 裁掉。
-                            Box(
-                                Modifier
-                                    .size(coverSide)
-                                    .graphicsLayer {
-                                        alpha = if (flying == null) 1f else 0f
-                                        translationY = if (flying == null) coverDrag else 0f
-                                        translationX = -coverShiftPx * vinylOut.value
-                                    }
-                                    .floatingShadow(coverShape, elevation = 26.dp)
-                                    .clip(coverShape)
-                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-                            )
-                            Box(
-                                Modifier
-                                    .size(coverSide)
-                                    .onGloballyPositioned { coverBoxBounds = it.boundsInRoot() }
-                                    .then(coverGesture)
-                                    .zIndex(1f)
-                                    .graphicsLayer {
-                                        alpha = if (flying == null) 1f else 0f
-                                        // 下滑只拖封面本身：封面跟手向下，背景和控件留在原位；
-                                        // 过阈值后再由整页容器变换收起。不要整页一起平移。
-                                        translationY = if (flying == null) coverDrag else 0f
-                                        translationX = -coverShiftPx * vinylOut.value
-                                    },
-                            ) {
-                                HorizontalPager(
-                                    state = pager,
-                                    modifier = Modifier.fillMaxSize(),
-                                    flingBehavior = pagerFlingBehavior,
-                                    beyondViewportPageCount = 1,
-                                    userScrollEnabled = full && total > 1,
-                                    key = { idxOf(it) },
-                                ) { page ->
-                                    val track = queue.getOrNull(idxOf(page)) ?: return@HorizontalPager
-                                    SongCoverPage(
-                                        track = track,
-                                        rel = {
-                                            if (full) (page - pager.currentPage) - pager.currentPageOffsetFraction
-                                            else 0f
-                                        },
-                                        coverSide = coverSide,
-                                        settled = pager.settledPage == page,
-                                        playing = ui.isPlaying && ui.current?.id == track.id,
-                                        tier = tier,
-                                        sharedScope = if (flying == null) sharedScope else null,
-                                        avScope = if (flying == null) avScope else null,
-                                        onClick = {
-                                            if (!tablet && !shortLandscape) {
-                                                lyricsMinimal = false
-                                                lyricsMode = true
-                                            }
-                                        },
-                                        modifier = Modifier.fillMaxSize(),
-                                    )
-                                }
-                            }
-                        }
-                    }
                     val albumPane: @Composable (Modifier) -> Unit = { paneModifier ->
                     Column(paneModifier) {
                         if (!immersive) {
@@ -729,12 +623,74 @@ fun PlayerScreen(
 
                         Spacer(Modifier.weight(1f))
 
-                        coverStage(Modifier.fillMaxWidth())
+                        // 封面层：pager 只覆盖封面本体，不再铺满整屏边缘。
+                        // 两侧留白让系统返回手势留在屏幕边缘，不抢封面的横滑。
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .height(coverSide),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (lively) {
+                                // 黑胶在封面后面：先画唱片，封面再盖住它的左半边。
+                                VinylDisc(
+                                    track = shown,
+                                    diameter = vinylDiameter,
+                                    reveal = { vinylOut.value },
+                                    slidePx = vinylSlidePx,
+                                    rotation = { vinylAngle.floatValue },
+                                    modifier = Modifier.graphicsLayer {
+                                        alpha = if (flying == null) 1f else 0f
+                                    },
+                                )
+                            }
+                            Box(
+                                Modifier
+                                    .size(coverSide)
+                                .onGloballyPositioned { coverBoxBounds = it.boundsInRoot() }
+                                .then(coverGesture)
+                                .zIndex(1f)
+                                .graphicsLayer {
+                                    alpha = if (flying == null) 1f else 0f
+                                    // 下滑只拖封面本身：封面跟手向下，背景和控件留在原位；
+                                    // 过阈值后再由整页容器变换收起。不要整页一起平移。
+                                    translationY = if (flying == null) coverDrag else 0f
+                                    translationX = -coverShiftPx * vinylOut.value
+                                },
+                            ) {
+                                HorizontalPager(
+                                    state = pager,
+                                    modifier = Modifier.fillMaxSize(),
+                                    flingBehavior = pagerFlingBehavior,
+                                    beyondViewportPageCount = 1,
+                                    userScrollEnabled = full && total > 1,
+                                    key = { idxOf(it) },
+                                ) { page ->
+                                    val track = queue.getOrNull(idxOf(page)) ?: return@HorizontalPager
+                                    SongCoverPage(
+                                        track = track,
+                                        rel = {
+                                            if (full) (page - pager.currentPage) - pager.currentPageOffsetFraction
+                                            else 0f
+                                        },
+                                        coverSide = coverSide,
+                                        settled = pager.settledPage == page,
+                                        playing = ui.isPlaying && ui.current?.id == track.id,
+                                        tier = tier,
+                                        sharedScope = if (flying == null) sharedScope else null,
+                                        avScope = if (flying == null) avScope else null,
+                                        onClick = {
+                                            if (!tablet) {
+                                                lyricsMinimal = false
+                                                lyricsMode = true
+                                            }
+                                        },
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
+                                }
+                            }
+                        }
 
-                        Spacer(Modifier.weight(1f))
-
-                        // 播放时的律动条：在封面和进度之间给一点"正在响"的动感。
-                        // 只属于律动设计；经典设计在封面下方直接放进度条。
                         if (lively) {
                             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                                 PlayingWaveform(
@@ -744,7 +700,7 @@ fun PlayerScreen(
                             }
                         }
 
-                        Spacer(Modifier.height(Space.x3))
+                        Spacer(Modifier.weight(1f))
 
                         SeekBlock(
                             progress = progress,
@@ -756,13 +712,12 @@ fun PlayerScreen(
                             seekBarStyle = seekBarStyle,
                         )
 
-                        Spacer(Modifier.height(Space.x2))
+                        Spacer(Modifier.height(Space.x3))
 
-                        PlayerControlDock(
+                        TransportRow(
                             ui = ui,
-                            showExtras = !immersive,
-                            landscape = landscapeMode,
-                            onToggleLandscape = onToggleLandscape,
+                            full = full,
+                            enterP = enterP,
                             onPrev = {
                                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                 if (ui.positionMs > 2000L) onPrev() else step(-1)
@@ -775,11 +730,24 @@ fun PlayerScreen(
                                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                 onPlayPause()
                             },
-                            onOpenQueue = { showQueue = true },
-                            onSetMode = onSetPlayMode,
+                            compact = false,
+                            delay = 0.44f,
                         )
 
-                        Spacer(Modifier.height(Space.x2))
+                        Spacer(Modifier.height(Space.x4))
+
+                        // 沉浸模式：只留上一首 / 播放 / 下一首三键 + 进度条
+                        if (!immersive) {
+                            PlayerBottomBar(
+                                ui = ui,
+                                onOpenQueue = { showQueue = true },
+                                onSetMode = onSetPlayMode,
+                                enterP = enterP,
+                                delay = 0.50f,
+                            )
+                        }
+
+                        Spacer(Modifier.height(Space.x4))
                     }
                     }
                     if (tablet) {
@@ -791,12 +759,7 @@ fun PlayerScreen(
                         ) {
                             albumPane(Modifier.weight(0.46f).fillMaxHeight())
                             Spacer(Modifier.width(Space.x6))
-                            Box(
-                                Modifier
-                                    .weight(0.54f)
-                                    .fillMaxHeight()
-                                    .lyricsTouchActivity { lyricsTouching = it },
-                            ) {
+                            Box(Modifier.weight(0.54f).fillMaxHeight()) {
                                 LyricsRail(
                                     ui = lyricUi,
                                     tier = tier,
@@ -806,113 +769,6 @@ fun PlayerScreen(
                                     onSeekLine = onSeek,
                                     modifier = Modifier.fillMaxSize(),
                                 )
-                            }
-                        }
-                    } else if (shortLandscape) {
-                        // 手机横屏：左边封面 + 黑胶 + 律动条，右边标题、歌词和播放控制。
-                        // 歌词不像竖屏那样单独占一页，直接常驻右栏。
-                        Row(
-                            Modifier
-                                .fillMaxSize()
-                                .safeDrawingPadding()
-                                .padding(horizontal = hPad),
-                        ) {
-                            Column(
-                                Modifier
-                                    .weight(0.40f)
-                                    .fillMaxHeight(),
-                                verticalArrangement = Arrangement.Center,
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                            ) {
-                                coverStage(Modifier.fillMaxWidth())
-                                if (lively) {
-                                    Spacer(Modifier.height(Space.x4))
-                                    PlayingWaveform(
-                                        active = ui.isPlaying,
-                                        modifier = Modifier.fillMaxWidth(0.9f).height(20.dp),
-                                    )
-                                }
-                            }
-                            Spacer(Modifier.width(Space.x6))
-                            Column(
-                                Modifier
-                                    .weight(0.60f)
-                                    .fillMaxHeight(),
-                            ) {
-                                if (!immersive) {
-                                    TrackHeader(
-                                        track = shown,
-                                        buffering = showBuffering,
-                                        error = errorMsg,
-                                        enterP = enterP,
-                                        height = 52.dp,
-                                        trailing = {
-                                            Md3eIconButton(
-                                                onClick = onToggleFavorite,
-                                                contentDescription = if (favorite) "取消收藏" else "收藏",
-                                                size = 40.dp,
-                                                contentColor = if (favorite) cs.primary else cs.onSurfaceVariant,
-                                                icon = { c ->
-                                                    FavoriteIcon(favorite, color = c, size = 24.dp)
-                                                },
-                                            )
-                                        },
-                                    )
-                                } else {
-                                    Spacer(Modifier.height(Space.x2))
-                                }
-
-                                Box(
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .weight(1f)
-                                        .lyricsTouchActivity { lyricsTouching = it },
-                                ) {
-                                    LyricsRail(
-                                        ui = lyricUi,
-                                        tier = tier,
-                                        positionMs = ui.positionMs,
-                                        playing = ui.isPlaying,
-                                        karaoke = lyricKaraoke,
-                                        onSeekLine = onSeek,
-                                        modifier = Modifier.fillMaxSize(),
-                                    )
-                                }
-
-                                SeekBlock(
-                                    progress = progress,
-                                    ui = ui,
-                                    onSeek = onSeek,
-                                    enterP = enterP,
-                                    delay = 0.34f,
-                                    lively = lively,
-                                    seekBarStyle = seekBarStyle,
-                                )
-
-                                Spacer(Modifier.height(Space.x2))
-
-                                PlayerControlDock(
-                                    ui = ui,
-                                    showExtras = !immersive,
-                                    landscape = true,
-                                    onToggleLandscape = onToggleLandscape,
-                                    onPrev = {
-                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        if (ui.positionMs > 2000L) onPrev() else step(-1)
-                                    },
-                                    onNext = {
-                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        step(1)
-                                    },
-                                    onPlayPause = {
-                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        onPlayPause()
-                                    },
-                                    onOpenQueue = { showQueue = true },
-                                    onSetMode = onSetPlayMode,
-                                )
-
-                                Spacer(Modifier.height(Space.x2))
                             }
                         }
                     } else {
@@ -996,7 +852,6 @@ fun PlayerScreen(
                             Modifier
                                 .fillMaxWidth()
                                 .weight(1f)
-                                .lyricsTouchActivity { lyricsTouching = it }
                                 .onLyricsTap(
                                     scope = scope,
                                     onSingleTap = { lyricsMinimal = !lyricsMinimal },
@@ -1038,11 +893,10 @@ fun PlayerScreen(
 
                                 Spacer(Modifier.height(Space.x2))
 
-                                PlayerControlDock(
+                                TransportRow(
                                     ui = ui,
-                                    showExtras = !immersive,
-                                    landscape = landscapeMode,
-                                    onToggleLandscape = onToggleLandscape,
+                                    full = full,
+                                    enterP = { 1f },
                                     onPrev = {
                                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                         if (ui.positionMs > 2000L) onPrev() else step(-1)
@@ -1055,11 +909,11 @@ fun PlayerScreen(
                                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                         onPlayPause()
                                     },
-                                    onOpenQueue = { showQueue = true },
-                                    onSetMode = onSetPlayMode,
+                                    compact = true,
+                                    delay = 0f,
                                 )
 
-                                Spacer(Modifier.height(Space.x2))
+                                Spacer(Modifier.height(Space.x4))
                             }
                         }
                     }
@@ -1234,7 +1088,6 @@ private fun TrackHeader(
     buffering: Boolean,
     error: String? = null,
     enterP: () -> Float,
-    height: Dp = PlayerMetrics.header,
     trailing: @Composable () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
@@ -1242,7 +1095,7 @@ private fun TrackHeader(
     Row(
         Modifier
             .fillMaxWidth()
-            .height(height)
+            .height(PlayerMetrics.header)
             .flyIn(enterP, delay = 0.02f, dy = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -1294,179 +1147,7 @@ private fun TrackHeader(
     }
 }
 
-/**
- * 播放页底部控制矩阵：播放方式、上一首、播放/暂停、下一首、队列全部收进
- * 同一块悬浮托盘。托盘只包一层，按钮本身不再做玻璃层（避免"glass on glass"）。
- */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-private fun PlayerControlDock(
-    ui: PlaybackUi,
-    showExtras: Boolean,
-    landscape: Boolean,
-    onToggleLandscape: () -> Unit,
-    onPrev: () -> Unit,
-    onNext: () -> Unit,
-    onPlayPause: () -> Unit,
-    onOpenQueue: () -> Unit,
-    onSetMode: (Int) -> Unit,
-) {
-    val cs = MaterialTheme.colorScheme
-    val ms = LocalM3Motion.current
-    val mode = ui.playMode
-    val modeLabel = when (mode) {
-        1 -> "随机播放"
-        2 -> "单曲循环"
-        else -> "顺序播放"
-    }
-    // 播放模式改成网易云那种"图标 + 两字"的胶囊：顺序常驻透明底，
-    // 随机 / 单曲时抬起一层 secondaryContainer，一眼能看出模式不在顺序上。
-    val modeShort = when (mode) {
-        1 -> "随机"
-        2 -> "单曲"
-        else -> "顺序"
-    }
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        // 320dp 级窄屏：模式键只留图标，六个按键才放得下；正常宽度显示两字标签。
-        val compact = maxWidth < 300.dp
-        val sideSize = if (showExtras) 40.dp else 56.dp
-        val modeContainer by animateColorAsState(
-            targetValue = if (mode == 0) Color.Transparent else cs.secondaryContainer,
-            label = "mode-container",
-        )
-        val modeContent by animateColorAsState(
-            targetValue = if (mode == 0) cs.onSurface else cs.onSecondaryContainer,
-            label = "mode-content",
-        )
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .floatingPanel(
-                    shape = capsuleShape(),
-                    elevation = 18.dp,
-                    container = cs.surfaceContainerHigh,
-                    grain = 0.9f,
-                )
-                // 播放页的控制条是整页的"落脚点"：在浮动胶囊的颗粒底上再压一层
-                // 当前歌曲色的横向薄染和左上一道斜向玻璃反光，让它在深色背景上
-                // 有通透的材质感。反光只铺底色，按钮与文字由 drawContent 最后画。
-                .drawWithContent {
-                    drawRect(
-                        Brush.horizontalGradient(
-                            0f to cs.primary.copy(alpha = 0.12f),
-                            0.5f to Color.Transparent,
-                            1f to cs.tertiary.copy(alpha = 0.12f),
-                        )
-                    )
-                    drawRect(
-                        Brush.linearGradient(
-                            colors = listOf(
-                                Color.White.copy(alpha = 0.16f),
-                                Color.White.copy(alpha = 0.02f),
-                                Color.Transparent,
-                            ),
-                            start = Offset(0f, 0f),
-                            end = Offset(size.width, size.height * 1.8f),
-                        )
-                    )
-                    drawContent()
-                }
-                .padding(horizontal = Space.x1, vertical = Space.x2),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (showExtras) {
-                Row(
-                    Modifier
-                        .height(40.dp)
-                        .clip(capsuleShape())
-                        .background(modeContainer)
-                        .semantics { contentDescription = "播放方式：$modeLabel" }
-                        .clickable(role = Role.Button) { onSetMode((mode + 1) % 3) }
-                        .padding(horizontal = if (compact) Space.x2 else Space.x3),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(Space.x1),
-                ) {
-                    when (mode) {
-                        1 -> ShuffleIcon(color = modeContent, size = 20.dp)
-                        2 -> RepeatIcon(one = true, color = modeContent, size = 20.dp)
-                        else -> SequentialIcon(color = modeContent, size = 20.dp)
-                    }
-                    if (!compact) {
-                        Text(
-                            modeShort,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Medium,
-                            color = modeContent,
-                        )
-                    }
-                }
-            }
-            Md3eIconButton(
-                onClick = onPrev,
-                contentDescription = "上一首",
-                variant = Md3eVariant.TEXT,
-                size = sideSize,
-                icon = { c -> PrevIcon(color = c, size = 24.dp) },
-            )
-            Md3eIconButton(
-                onClick = onPlayPause,
-                contentDescription = if (ui.isPlaying) "暂停" else "播放",
-                variant = Md3eVariant.FILLED,
-                size = 56.dp,
-                icon = { c ->
-                    AnimatedContent(
-                        targetState = ui.isPlaying,
-                        transitionSpec = {
-                            (scaleIn(ms.defaultSpatialSpec(), initialScale = 0.55f) +
-                                fadeIn(ms.fastEffectsSpec()))
-                                .togetherWith(
-                                    scaleOut(ms.defaultSpatialSpec(), targetScale = 0.55f) +
-                                        fadeOut(ms.fastEffectsSpec())
-                                )
-                        },
-                        label = "playpause",
-                    ) { playing ->
-                        if (playing) PauseIcon(color = c, size = 26.dp)
-                        else PlayIcon(color = c, size = 26.dp)
-                    }
-                },
-            )
-            Md3eIconButton(
-                onClick = onNext,
-                contentDescription = "下一首",
-                variant = Md3eVariant.TEXT,
-                size = sideSize,
-                icon = { c -> NextIcon(color = c, size = 24.dp) },
-            )
-            if (showExtras) {
-                Md3eIconButton(
-                    onClick = onOpenQueue,
-                    contentDescription = "播放队列",
-                    variant = Md3eVariant.TEXT,
-                    size = sideSize,
-                    icon = { c -> QueueIcon(color = c, size = 24.dp) },
-                )
-                Md3eIconButton(
-                    onClick = onToggleLandscape,
-                    contentDescription = if (landscape) "退出横屏" else "横屏播放",
-                    variant = Md3eVariant.TEXT,
-                    size = sideSize,
-                    contentColor = if (landscape) cs.primary else null,
-                    icon = { c -> ScreenRotationIcon(color = c, size = 24.dp) },
-                )
-            }
-        }
-    }
-}
-
-/**
- * 进度条 + 两头时间。播放态和歌词态共用，所以抽出来。
- *
- * 参考 Apple Music 的交互原则（细轨、拖动时轨道变粗/滑块变大、拖动过程中时间实时跟随），
- * 但不复制它的配色和组件：轨道填充走当前歌曲的 Material 配色，滑块是 light knob + primary ring，
- * 拖动结束后的位置等待逻辑也继续保留。
- */
+/** 进度条 + 两头时间。播放态和歌词态共用，所以抽出来。 */
 @Composable
 private fun SeekBlock(
     progress: () -> Float,
@@ -1561,6 +1242,7 @@ private fun SeekBlock(
             modifier = seekBarModifier,
         )
     }
+    // 官方 typography：Music player timecode → label（labelMedium 12sp / 16sp / Medium）
     Row(Modifier.fillMaxWidth().padding(horizontal = Space.x1)) {
         Text(
             mmss(ui.positionMs),
@@ -1662,10 +1344,8 @@ private fun Md3eWavySeekBar(
 }
 
 /**
- * 可拖动的进度轨道。
- *
- * 视觉上像一条很细的线，手指按住时变粗、滑块变大一档；松手后通过 [onSeekFinished]
- * 通知播放器，等待进度回报的逻辑由外层 [SeekBlock] 负责。
+ * 律动设计的可拖动进度轨道：细轨、按住变粗、浅色滑块带描边与光晕。
+ * 尺寸变化走官方空间弹簧（不用 tween），拖动的读数由外层 [SeekBlock] 负责。
  */
 @Composable
 private fun PlayerSeekTrack(
@@ -1678,16 +1358,17 @@ private fun PlayerSeekTrack(
 ) {
     val cs = MaterialTheme.colorScheme
     val dark = cs.surface.luminance() < 0.5f
+    val motion = LocalM3Motion.current
     val dragLatest = rememberUpdatedState(onDrag)
     val finishLatest = rememberUpdatedState(onSeekFinished)
     val trackHeight by animateFloatAsState(
         targetValue = if (dragging) 7f else 4f,
-        animationSpec = tween(durationMillis = 160),
+        animationSpec = motion.fastSpatialSpec(),
         label = "seek-track",
     )
     val thumbRadius by animateFloatAsState(
         targetValue = if (dragging) 10f else 7f,
-        animationSpec = tween(durationMillis = 160),
+        animationSpec = motion.fastSpatialSpec(),
         label = "seek-thumb",
     )
     Box(
@@ -1828,12 +1509,11 @@ private fun TransportRow(
             size = 56.dp,
             icon = { c -> PrevIcon(color = c, size = 24.dp) },
         )
-        // From M3：Large Filled Icon Button 96dp、图标 32dp，容器用 primary / onPrimary 配对。
-        // 播放是播放页唯一的主操作：用填充色把焦点收在这里，其余控制保持无容器图标按钮。
+        // 播放键保持无容器纯线条图标：不要大圆底、不要填充色，和上一首/下一首视觉一致。
         Md3eIconButton(
             onClick = onPlayPause,
             contentDescription = if (ui.isPlaying) "暂停" else "播放",
-            variant = Md3eVariant.FILLED,
+            variant = Md3eVariant.TEXT,
             size = 96.dp,
             icon = { c ->
                 AnimatedContent(
@@ -2003,32 +1683,6 @@ private fun ModeSegment(
             fontWeight = if (on) FontWeight.Medium else FontWeight.Normal,
             color = fg,
         )
-    }
-}
-
-/**
- * 只观察歌词区的按压（不消费事件）：播放暂停时，手指一碰歌词就能让背景流光继续流动。
- * 在 Initial pass 读取，交给 LazyColumn / onLyricsTap 的手势逻辑保持不变。
- */
-@Composable
-private fun Modifier.lyricsTouchActivity(onActive: (Boolean) -> Unit): Modifier {
-    val latest = rememberUpdatedState(onActive)
-    return pointerInput(Unit) {
-        awaitPointerEventScope {
-            while (true) {
-                awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                latest.value(true)
-                try {
-                    var pressed: Boolean
-                    do {
-                        val event = awaitPointerEvent(PointerEventPass.Initial)
-                        pressed = event.changes.any { it.pressed }
-                    } while (pressed)
-                } finally {
-                    latest.value(false)
-                }
-            }
-        }
     }
 }
 

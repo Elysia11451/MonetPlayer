@@ -245,22 +245,20 @@ fun PlaylistsScreen(
                         },
                         modifier = Modifier.weight(1f),
                     )
-                    FloatingIconButton(
+                    Md3eIconButton(
                         onClick = onSearch,
                         contentDescription = "搜索歌曲、艺人或专辑",
-                        container = cs.surfaceContainerHigh,
-                        contentColor = cs.onSurface,
+                        variant = Md3eVariant.TONAL,
                         size = 48.dp,
-                        icon = { color -> SearchIcon(color, Modifier.size(22.dp)) },
+                        icon = { color -> SearchIcon(color, Modifier.size(20.dp)) },
                     )
                     Spacer(Modifier.width(Space.x2))
-                    FloatingIconButton(
+                    Md3eIconButton(
                         onClick = { creating = true },
                         contentDescription = "新建歌单",
-                        container = cs.primary,
-                        contentColor = cs.onPrimary,
+                        variant = Md3eVariant.FILLED,
                         size = 48.dp,
-                        icon = { color -> PlusIcon(color, size = 22.dp) },
+                        icon = { color -> PlusIcon(color, size = 20.dp) },
                     )
                 }
 

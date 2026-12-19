@@ -1,12 +1,7 @@
 package top.yg.monetplayer.ui
 
 import android.Manifest
-import android.app.Activity
-import android.content.Context
-import android.content.ContextWrapper
-import android.content.res.Configuration
 import android.content.pm.PackageManager
-import android.content.pm.ActivityInfo
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
@@ -110,13 +105,12 @@ import top.yg.monetplayer.ui.SplashOverlay
 private val DEFAULT_APPEARANCE = Appearance(
     cardRadius = 12,
     spec2025 = false,
-    useWallpaperMonet = true,
+    useWallpaperMonet = false,
     coverAsSeed = true,
     dark = true,
     motionTier = MotionTier.FULL,
     lyricKaraoke = true,
     quality = NeteaseQuality.default,
-    onlineFill = true,
     playerAnimation = PlayerAnimationStyle.CLASSIC,
     seekBarStyle = SeekBarStyle.STANDARD,
 )
@@ -139,11 +133,6 @@ fun HomeView(
     val uiState = player.ui.collectAsState()
     val current by remember { derivedStateOf { uiState.value.current } }
     val isPlaying by remember { derivedStateOf { uiState.value.isPlaying } }
-    // 给迷你条的进度：只在绘制阶段读，220ms 的心跳不会重组 Home。
-    val miniProgress: () -> Float = {
-        val s = uiState.value
-        if (s.durationMs > 0L) (s.positionMs.toFloat() / s.durationMs).coerceIn(0f, 1f) else 0f
-    }
 
     var tracks by remember { mutableStateOf<List<Track>>(emptyList()) }
     val orderedTracks = remember(tracks, librarySort) { sortTracks(tracks, librarySort) }
@@ -181,23 +170,6 @@ fun HomeView(
     var booted by remember { mutableStateOf(false) }
     var lyricUi by remember { mutableStateOf(LyricUi()) }
     val context = LocalContext.current
-    val wallpaper = rememberWallpaperArt()
-    // 播放页横屏：按钮通过 Activity 请求传感器横屏，退出播放页 / 系统返回时恢复。
-    var landscapeMode by remember { mutableStateOf(false) }
-    val activity = remember(context) { context.findActivity() }
-    val toggleLandscape: () -> Unit = {
-        // 按"当前屏幕实际方向"切换，而不是只看按钮状态：
-        // 手机物理横过来（没按过按钮）时，按一下也能真正回到竖屏。
-        val inLandscape = activity?.resources?.configuration?.orientation ==
-            Configuration.ORIENTATION_LANDSCAPE
-        if (inLandscape) {
-            landscapeMode = false
-            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-        } else {
-            landscapeMode = true
-            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-        }
-    }
 
     // 当前歌曲的背景与色板在首页阶段就预热，迷你条拉满时直接命中缓存，
     // 不会在播放页切入那一帧露出深色底。
@@ -393,14 +365,6 @@ fun HomeView(
         }
     }
 
-    // 播放页关闭时别把横屏留在外面；下次打开按系统自动旋转。
-    LaunchedEffect(showPlayer) {
-        if (!showPlayer && landscapeMode) {
-            landscapeMode = false
-            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-        }
-    }
-
     MonetTheme(
         appearance = appearance,
         coverSeed = null,
@@ -516,10 +480,7 @@ fun HomeView(
             val expandRangePx = with(LocalDensity.current) { expandTop.toPx() }.coerceAtLeast(1f)
             // 底色不是一块平色：底色 + 两团环境光 + 噪点。
             // 卡片浮在这上面才不像"贴在墙上"。
-            AmbientBackdrop(
-                motionTier = appearance.motionTier,
-                wallpaper = wallpaper,
-            )
+            AmbientBackdrop(motionTier = appearance.motionTier)
             // 内容铺满整屏，导航条与迷你条都浮在它上面；导航条不再把列表拦腰裁断。
             val homeBottomPadding = navInset + NavBarMetrics.margin + NavBarMetrics.height + Space.x2 +
                 if (current != null) MiniPlayerMetrics.height + MiniPlayerMetrics.bottomGap else 0.dp
@@ -605,7 +566,6 @@ fun HomeView(
                                 onCoverSeed = { on -> scope.launch { settings.setCoverSeed(on) } },
                                 onTier = { tier -> scope.launch { settings.setTier(tier) } },
                                 onLyricKaraoke = { on -> scope.launch { settings.setLyricKaraoke(on) } },
-                                onOnlineFill = { on -> scope.launch { settings.setOnlineFill(on) } },
                                 onPlayerAnimation = { style ->
                                     scope.launch { settings.setPlayerAnimation(style) }
                                 },
@@ -699,9 +659,6 @@ fun HomeView(
                         onExpandEnd = expandEnd,
                         onOpen = { openPlayer(null) },
                         onPlayPause = { player.playPause() },
-                        onPrev = { player.prev() },
-                        onNext = { player.next() },
-                        progress = miniProgress,
                         // 从迷你条点开时，封面走官方 container transform；
                         // 手指拖开的路径已经自己做了容器形变，不再叠 sharedBounds。
                         sharedScope = if (
@@ -751,8 +708,6 @@ fun HomeView(
                             onToggleFavorite = toggleFavorite,
                             onRemoveQueue = { index -> player.removeQueueItem(index) },
                             onMoveQueue = { from, to -> player.moveQueueItem(from, to) },
-                            landscapeMode = landscapeMode,
-                            onToggleLandscape = toggleLandscape,
                             origin = null,
                             visible = true,
                             sharedScope = null,
@@ -765,9 +720,6 @@ fun HomeView(
                             playing = isPlaying,
                             scheme = miniScheme,
                             onPlayPause = { player.playPause() },
-                            onPrev = { player.prev() },
-                            onNext = { player.next() },
-                            progress = miniProgress,
                             modifier = Modifier.fillMaxSize(),
                         )
                     },
@@ -816,8 +768,6 @@ fun HomeView(
                                 onToggleFavorite = toggleFavorite,
                                 onRemoveQueue = { index -> player.removeQueueItem(index) },
                                 onMoveQueue = { from, to -> player.moveQueueItem(from, to) },
-                                landscapeMode = landscapeMode,
-                                onToggleLandscape = toggleLandscape,
                                 origin = playOrigin,
                                 visible = showPlayer,
                                 sharedScope = if (playerNoShared) null else this@SharedTransitionLayout,
@@ -852,7 +802,7 @@ fun HomeView(
 
     // 卡死看门狗：坏文件不一定报错，只是永远"准备中"。缓冲超过 8 秒就当放不出来，
     // 标记这首坏掉、跳下一首——不然用户看到的就是"一直缓存中，切歌也没用"。
-    LaunchedEffect(current?.id, appearance.onlineFill) {
+    LaunchedEffect(current?.id) {
         var stuck = 0L
         while (true) {
             delay(1000)
@@ -915,7 +865,7 @@ fun HomeView(
             launch {
                 if (!permissionGranted()) return@launch
                 val l = withContext(Dispatchers.IO) {
-                    runCatching { filler.fetchLyric(t, appearance.onlineFill) }.getOrNull()
+                    runCatching { filler.fetchLyric(t) }.getOrNull()
                 }
                 if (l != null && lyricUi.lyric.lines.isEmpty()) {
                     lyricUi = lyricUi.copy(lyric = l)
@@ -967,8 +917,6 @@ private fun PlayerHost(
     onToggleFavorite: () -> Unit,
     onRemoveQueue: (Int) -> Unit,
     onMoveQueue: (Int, Int) -> Unit,
-    landscapeMode: Boolean,
-    onToggleLandscape: () -> Unit,
     origin: androidx.compose.ui.geometry.Rect?,
     visible: Boolean,
     sharedScope: androidx.compose.animation.SharedTransitionScope?,
@@ -999,17 +947,9 @@ private fun PlayerHost(
         onToggleFavorite = onToggleFavorite,
         onRemoveQueue = onRemoveQueue,
         onMoveQueue = onMoveQueue,
-        landscapeMode = landscapeMode,
-        onToggleLandscape = onToggleLandscape,
         origin = origin,
         visible = visible,
         sharedScope = sharedScope,
         avScope = avScope,
     )
-}
-
-private fun Context.findActivity(): Activity? = when (this) {
-    is Activity -> this
-    is ContextWrapper -> baseContext.findActivity()
-    else -> null
 }

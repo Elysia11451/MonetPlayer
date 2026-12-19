@@ -249,18 +249,3 @@ fun BarChartIcon(
 @Composable
 fun MoreIcon(color: Color, size: Dp = 24.dp, modifier: Modifier = Modifier) =
     SymbolIcon(R.drawable.ms_more_vert, color, size, modifier)
-
-/** 横屏 / 旋转屏幕。 */
-@Composable
-fun ScreenRotationIcon(color: Color, size: Dp = 24.dp, modifier: Modifier = Modifier) =
-    SymbolIcon(R.drawable.ms_screen_rotation, color, size, modifier)
-
-/** 列表视图。 */
-@Composable
-fun ViewListIcon(color: Color, size: Dp = 24.dp, modifier: Modifier = Modifier) =
-    SymbolIcon(R.drawable.ms_view_list, color, size, modifier)
-
-/** 网格视图。 */
-@Composable
-fun GridViewIcon(color: Color, size: Dp = 24.dp, modifier: Modifier = Modifier) =
-    SymbolIcon(R.drawable.ms_grid_view, color, size, modifier)

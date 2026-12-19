@@ -3,8 +3,6 @@ package top.yg.monetplayer.ui
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -30,10 +28,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
@@ -44,18 +39,17 @@ import top.yg.monetplayer.model.Track
 /**
  * 迷你播放条的几何。
  *
- * From M3：CornerExtraLarge 28dp、标准图标按钮最小 48dp 触控。
- * 我的设计决定（M3 没有 mini player 组件）：高度 56dp 里放 40dp 封面、8dp 内距；
- * 底色用 surfaceContainerHigh 的半透明玻璃层，而不是把整条刷成 secondaryContainer。
- * 进度和切歌键都收进这条迷你条：切歌键组成右侧传输簇，进度做成贴底的细线，
- * 和胶囊底融在一起——不用再跳回播放页才能看进度、切歌。
+ * From M3：工具栏高度 64dp、CornerExtraLarge 28dp、标准图标按钮最小 48dp 触控。
+ * 我的设计决定（M3 没有 mini player 组件）：高度 64dp 里放 48dp 封面、8dp 内距；
+ * 底色用 surfaceContainerHigh 的半透明玻璃层，而不是把整条刷成 secondaryContainer；
+ * 不放进度条——进度属于播放页，迷你条只承担"当前曲目 + 继续/暂停 + 上拖展开"。
  */
 object MiniPlayerMetrics {
-    val height = 56.dp
+    val height = 64.dp
     val shape = Corner.xl
-    val cover = 40.dp
+    val cover = 48.dp
     val padding = Space.x2
-    val bottomGap = Space.x2
+    val bottomGap = Space.x1
     val navBarHeight = NavBarMetrics.margin + NavBarMetrics.height
 }
 
@@ -79,15 +73,13 @@ fun MiniPlayer(
     onExpandEnd: (Float) -> Unit,
     onOpen: () -> Unit,
     onPlayPause: () -> Unit,
-    onPrev: () -> Unit = {},
-    onNext: () -> Unit = {},
-    progress: () -> Float = { 0f },
     modifier: Modifier = Modifier,
     sharedScope: SharedTransitionScope? = null,
     avScope: AnimatedVisibilityScope? = null,
 ) {
     val shape = remember { smoothShape(MiniPlayerMetrics.shape) }
     val range = expandRangePx.coerceAtLeast(1f)
+    val tier = LocalMotionTier.current
 
     val coverShared = if (sharedScope != null && avScope != null) {
         with(sharedScope) {
@@ -107,7 +99,15 @@ fun MiniPlayer(
             .fillMaxWidth()
             .height(MiniPlayerMetrics.height)
             .padding(horizontal = Page.horizontal)
-            .floatingShadow(shape, elevation = 12.dp)
+            .then(
+                if (tier == MotionTier.IMMERSIVE) Modifier else Modifier.shadow(
+                    elevation = if (tier == MotionTier.FULL) 3.dp else 1.dp,
+                    shape = shape,
+                    clip = false,
+                    ambientColor = MaterialTheme.colorScheme.scrim.copy(alpha = 0.18f),
+                    spotColor = MaterialTheme.colorScheme.scrim.copy(alpha = 0.22f),
+                )
+            )
             .clip(shape)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
@@ -128,9 +128,6 @@ fun MiniPlayer(
             playing = playing,
             scheme = scheme,
             onPlayPause = onPlayPause,
-            onPrev = onPrev,
-            onNext = onNext,
-            progress = progress,
             coverModifier = coverShared,
             modifier = Modifier.fillMaxSize(),
         )
@@ -193,9 +190,6 @@ fun MiniPlayerSurface(
     playing: Boolean,
     scheme: ColorScheme,
     onPlayPause: () -> Unit,
-    onPrev: () -> Unit = {},
-    onNext: () -> Unit = {},
-    progress: () -> Float = { 0f },
     modifier: Modifier = Modifier,
     coverModifier: Modifier = Modifier,
 ) {
@@ -211,13 +205,11 @@ fun MiniPlayerSurface(
             MotionTier.STANDARD -> cs.surfaceContainer
             MotionTier.IMMERSIVE -> cs.surfaceContainerLow
         }
-        val shape = remember { smoothShape(MiniPlayerMetrics.shape) }
         Box(
             modifier
-                .clip(shape)
-                // 面本身仍用 role 颜色；渐变和高光只增加厚度，不牺牲文字对比度。
-                .background(floatingSurfaceBrush(surface), shape)
-                .border(1.dp, floatingEdgeBrush(), shape)
+                .clip(smoothShape(MiniPlayerMetrics.shape))
+                // 层级用表面色调表达，不靠半透明玻璃；文字对比度由角色配对保证。
+                .background(surface)
         ) {
             Row(
                 Modifier
@@ -230,7 +222,7 @@ fun MiniPlayerSurface(
                     size = MiniPlayerMetrics.cover,
                     modifier = coverModifier,
                 )
-                Spacer(Modifier.width(Space.x2))
+                Spacer(Modifier.width(Space.x3))
                 Column(
                     Modifier.weight(1f),
                     verticalArrangement = Arrangement.Center,
@@ -250,79 +242,19 @@ fun MiniPlayerSurface(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                // 右侧传输簇：上一首 / 播放暂停 / 下一首，和进度线一起长在同一个胶囊里。
-                // 次级键用无底图标按钮（视觉 40dp、触控仍由系统扩到 48dp）。
-                Md3eIconButton(
-                    onClick = onPrev,
-                    contentDescription = "上一首",
-                    variant = Md3eVariant.TEXT,
-                    size = 40.dp,
-                    contentColor = cs.onSurface,
-                    icon = { c -> PrevIcon(color = c, size = 22.dp) },
-                )
+                // 标准图标按钮（非 filled）：48dp 触控，图标 24dp。
                 Md3eIconButton(
                     onClick = onPlayPause,
                     contentDescription = if (playing) "暂停" else "播放",
-                    variant = Md3eVariant.FILLED,
-                    size = 40.dp,
+                    variant = Md3eVariant.TEXT,
+                    size = 48.dp,
+                    contentColor = cs.onSurface,
                     icon = { c ->
-                        if (playing) PauseIcon(color = c, size = 21.dp)
-                        else PlayIcon(color = c, size = 21.dp)
+                        if (playing) PauseIcon(color = c, size = 24.dp)
+                        else PlayIcon(color = c, size = 24.dp)
                     },
                 )
-                Md3eIconButton(
-                    onClick = onNext,
-                    contentDescription = "下一首",
-                    variant = Md3eVariant.TEXT,
-                    size = 40.dp,
-                    contentColor = cs.onSurface,
-                    icon = { c -> NextIcon(color = c, size = 22.dp) },
-                )
             }
-            MiniProgressHairline(
-                progress = progress,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 4.dp)
-                    .height(3.dp),
-            )
-        }
-    }
-}
-
-/**
- * 迷你条底边的进度细线。只在绘制阶段读 [progress]，
- * 播放心跳不会让整条迷你条重新组合。
- */
-@Composable
-private fun MiniProgressHairline(
-    progress: () -> Float,
-    modifier: Modifier = Modifier,
-) {
-    val cs = MaterialTheme.colorScheme
-    Canvas(modifier) {
-        val f = progress().coerceIn(0f, 1f)
-        val h = size.height
-        val cy = h / 2f
-        val corner = CornerRadius(h / 2f, h / 2f)
-        drawRoundRect(
-            color = cs.onSurface.copy(alpha = 0.16f),
-            topLeft = Offset(0f, cy - h / 2f),
-            size = Size(size.width, h),
-            cornerRadius = corner,
-        )
-        if (f > 0f) {
-            drawRoundRect(
-                brush = Brush.horizontalGradient(
-                    colors = listOf(cs.primary, cs.tertiary),
-                    startX = 0f,
-                    endX = size.width,
-                ),
-                topLeft = Offset(0f, cy - h / 2f),
-                size = Size(size.width * f, h),
-                cornerRadius = corner,
-            )
         }
     }
 }

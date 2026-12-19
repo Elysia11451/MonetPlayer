@@ -69,7 +69,7 @@ import top.yg.monetplayer.netease.NeteaseSession
  *
  * 文案按「音乐播放器里用户真正会改的东西」重排：
  * - 外观：配色版本、深色外观、壁纸取色
- * - 播放：封面取色、逐字歌词、在线歌词补全
+ * - 播放：封面取色、逐字歌词
  * - 界面：动效风格、界面圆角
  * - 关于
  */
@@ -81,7 +81,6 @@ fun SettingsScreen(
     onCoverSeed: (Boolean) -> Unit,
     onTier: (MotionTier) -> Unit,
     onLyricKaraoke: (Boolean) -> Unit = {},
-    onOnlineFill: (Boolean) -> Unit = {},
     onPlayerAnimation: (PlayerAnimationStyle) -> Unit = {},
     onSeekBarStyle: (SeekBarStyle) -> Unit = {},
     onQuality: (NeteaseQuality) -> Unit = {},
@@ -89,7 +88,7 @@ fun SettingsScreen(
     onSpec2025: (Boolean) -> Unit = {},
     songCount: Int = 0,
     scanning: Boolean = false,
-    version: String = "0.9.3",
+    version: String = "0.9.4",
     onRescan: () -> Unit = {},
     onImport: () -> Unit = {},
     modifier: Modifier = Modifier,
@@ -188,7 +187,7 @@ fun SettingsScreen(
                 index = 2,
                 count = 3,
                 title = "动态取色",
-                supporting = "使用系统壁纸生成配色与模糊背景",
+                supporting = "使用系统壁纸生成配色",
                 checked = appearance.useWallpaperMonet,
                 onCheckedChange = onWallpaperMonet,
             )
@@ -200,13 +199,13 @@ fun SettingsScreen(
         SegmentedGroup {
             QualityItem(
                 index = 0,
-                count = 4,
+                count = 3,
                 quality = appearance.quality,
                 onPick = onQuality,
             )
             SwitchItem(
                 index = 1,
-                count = 4,
+                count = 3,
                 title = "封面配色",
                 supporting = "使用专辑封面生成配色",
                 checked = appearance.coverAsSeed,
@@ -214,19 +213,11 @@ fun SettingsScreen(
             )
             SwitchItem(
                 index = 2,
-                count = 4,
+                count = 3,
                 title = "逐字歌词",
                 supporting = "按演唱进度高亮歌词",
                 checked = appearance.lyricKaraoke,
                 onCheckedChange = onLyricKaraoke,
-            )
-            SwitchItem(
-                index = 3,
-                count = 4,
-                title = "在线补全歌词",
-                supporting = "本地歌曲联网查歌词，会发送歌名与艺人",
-                checked = appearance.onlineFill,
-                onCheckedChange = onOnlineFill,
             )
         }
 

@@ -36,8 +36,6 @@ data class Appearance(
     val lyricKaraoke: Boolean,
     /** 在线歌曲默认音质；不可用时由客户端逐级回落。 */
     val quality: NeteaseQuality,
-    /** true = 本地歌曲自动联网补全歌词（会把歌名、艺人、时长发给 lrclib）。 */
-    val onlineFill: Boolean,
     /** 播放页动画设计；默认保留原来的简洁播放页。 */
     val playerAnimation: PlayerAnimationStyle,
     /** 经典播放页的进度条样式；默认保留原来的直线滑块。 */
@@ -56,8 +54,8 @@ class SettingsStore(private val context: Context) {
         Appearance(
             cardRadius = RadiusSteps.snap(p[K_RADIUS] ?: 12),
             spec2025 = p[K_SPEC25] ?: true,
-            // 默认跟随系统壁纸：应用背景已经是模糊壁纸，配色一起跟着走才是一个整体。
-            useWallpaperMonet = p[K_MONET] ?: true,
+            // 默认**不跟**系统壁纸：内置色板更饱和，系统取色在多数机器上会压成一片灰。
+            useWallpaperMonet = p[K_MONET] ?: false,
             // 默认跟随封面：播放页取色必须能看出是"这首歌的颜色"
             coverAsSeed = p[K_SEED] ?: true,
             dark = p[K_DARK] ?: true,
@@ -67,7 +65,6 @@ class SettingsStore(private val context: Context) {
             }.getOrDefault(MotionTier.FULL),
             lyricKaraoke = p[K_KARAOKE] ?: true,
             quality = NeteaseQuality.fromKey(p[K_QUALITY]),
-            onlineFill = p[K_ONLINE_FILL] ?: true,
             playerAnimation = runCatching {
                 PlayerAnimationStyle.valueOf(p[K_PLAYER_ANIMATION] ?: PlayerAnimationStyle.CLASSIC.name)
             }.getOrDefault(PlayerAnimationStyle.CLASSIC),
@@ -92,7 +89,6 @@ class SettingsStore(private val context: Context) {
     suspend fun setCoverSeed(on: Boolean) = context.dataStore.edit { it[K_SEED] = on }
     suspend fun setTier(tier: MotionTier) = context.dataStore.edit { it[K_TIER] = tier.name }
     suspend fun setLyricKaraoke(on: Boolean) = context.dataStore.edit { it[K_KARAOKE] = on }
-    suspend fun setOnlineFill(on: Boolean) = context.dataStore.edit { it[K_ONLINE_FILL] = on }
     suspend fun setPlayerAnimation(style: PlayerAnimationStyle) =
         context.dataStore.edit { it[K_PLAYER_ANIMATION] = style.name }
     suspend fun setSeekBarStyle(style: SeekBarStyle) =
@@ -111,7 +107,6 @@ class SettingsStore(private val context: Context) {
         val K_DARK = booleanPreferencesKey("dark")
         val K_TIER = stringPreferencesKey("motion_tier")
         val K_KARAOKE = booleanPreferencesKey("lyric_karaoke")
-        val K_ONLINE_FILL = booleanPreferencesKey("online_fill")
         val K_PLAYER_ANIMATION = stringPreferencesKey("player_animation")
         val K_SEEKBAR = stringPreferencesKey("seekbar_style")
         val K_SORT = stringPreferencesKey("library_sort")
