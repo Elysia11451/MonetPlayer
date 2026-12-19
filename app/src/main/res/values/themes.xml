@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+    <!--
+      注意：不要用 androidx Theme.SplashScreen 当 Activity 主题。
+      它的父链是 Theme.SplashScreen → Base.Theme.SplashScreen → Theme.DeviceDefault.DayNight，
+      自带 ActionBar；只要不调 installSplashScreen() 就会一直挂着一条旧式"莫奈"标题栏。
+      这里直接继承系统 NoActionBar，并把 windowActionBar / windowNoTitle 显式钉死。
+    -->
+    <style name="Theme.MonetPlayer" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowActionBar">false</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowBackground">@color/splash_bg</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+    </style>
+
+    <color name="splash_bg">#FF101418</color>
+</resources>

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  应用图标：MD3E 的 cookie 形（九边带圆角）里嵌一个播放三角。
+  刻意不用普通圆形——Material 3 Expressive 的图标语言就是这些不对称几何体。
+  安全区 66dp，图形控制在 108 视口中央 26 半径内，任何裁切形状都不会切到主体。
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path
+        android:fillColor="#FFFFFBFE"
+        android:pathData="M45.64,31.04 Q54.00,28.00 61.71,31.81 Q69.43,35.61 74.52,42.55 Q79.61,49.49 77.19,57.74 Q74.78,66.00 68.84,72.22 Q62.89,78.43 54.34,77.49 Q45.79,76.55 38.64,71.78 Q31.48,67.00 30.92,58.42 Q30.36,49.83 33.83,41.96 Q37.29,34.08 45.64,31.04 Z" />
+    <path
+        android:fillColor="#FF4F378B"
+        android:pathData="M48.5,44.5 Q47.5,43.4 47.5,45 L47.5,63 Q47.5,64.6 48.9,63.8 L63.2,55 L63.2,53 L48.5,44.5 Z" />
+</vector>
