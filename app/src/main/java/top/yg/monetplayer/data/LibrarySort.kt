@@ -12,19 +12,23 @@ enum class LibrarySort(val label: String) {
 
 fun sortTracks(tracks: List<Track>, sort: LibrarySort): List<Track> = when (sort) {
     LibrarySort.TITLE -> tracks.sortedWith(
-        compareBy<Track> { it.title.lowercase() }.thenBy { it.artist.lowercase() }.thenBy { it.id }
+        compareBy<Track, String>(String.CASE_INSENSITIVE_ORDER) { it.title }
+            .thenBy(String.CASE_INSENSITIVE_ORDER) { it.artist }
+            .thenBy { it.id }
     )
     LibrarySort.ARTIST -> tracks.sortedWith(
-        compareBy<Track> { it.artist.lowercase() }
-            .thenBy { it.title.lowercase() }
+        compareBy<Track, String>(String.CASE_INSENSITIVE_ORDER) { it.artist }
+            .thenBy(String.CASE_INSENSITIVE_ORDER) { it.title }
             .thenBy { it.id }
     )
     LibrarySort.ALBUM -> tracks.sortedWith(
-        compareBy<Track> { it.album.lowercase() }
-            .thenBy { it.title.lowercase() }
+        compareBy<Track, String>(String.CASE_INSENSITIVE_ORDER) { it.album }
+            .thenBy(String.CASE_INSENSITIVE_ORDER) { it.title }
             .thenBy { it.id }
     )
     LibrarySort.DURATION -> tracks.sortedWith(
-        compareBy<Track> { it.durationMs }.thenBy { it.title.lowercase() }.thenBy { it.id }
+        compareBy<Track> { it.durationMs }
+            .thenBy(String.CASE_INSENSITIVE_ORDER) { it.title }
+            .thenBy { it.id }
     )
 }

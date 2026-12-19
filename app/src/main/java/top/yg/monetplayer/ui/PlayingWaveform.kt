@@ -1,7 +1,6 @@
 package top.yg.monetplayer.ui
 
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -33,10 +32,12 @@ fun PlayingWaveform(
     modifier: Modifier = Modifier,
 ) {
     val cs = MaterialTheme.colorScheme
+    val ms = LocalM3Motion.current
     val phase = remember { mutableFloatStateOf(0f) }
     val amplitude by animateFloatAsState(
         targetValue = if (active) 1f else 0f,
-        animationSpec = tween(durationMillis = 320),
+        // 振幅是效果类变化：官方弹簧，临界阻尼不过冲。
+        animationSpec = ms.fastEffectsSpec(),
         label = "waveform-amplitude",
     )
     LaunchedEffect(active) {

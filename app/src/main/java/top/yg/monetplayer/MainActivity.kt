@@ -48,7 +48,17 @@ class MainActivity : ComponentActivity() {
     private fun requestHighestFrameRate() {
         runCatching {
             val modes = windowManager.defaultDisplay.supportedModes
-            val best = modes.maxByOrNull { it.refreshRate } ?: return
+            if (modes.isEmpty()) return
+            // 同时有多种分辨率时，最高刷新率那一档可能是低分辨率；
+            // 先保住最高分辨率，再在它里面挑最高刷新率。
+            val bestResolution = modes.maxOf {
+                it.physicalWidth.toLong() * it.physicalHeight.toLong()
+            }
+            val best = modes
+                .filter {
+                    it.physicalWidth.toLong() * it.physicalHeight.toLong() == bestResolution
+                }
+                .maxByOrNull { it.refreshRate } ?: return
             window.attributes = window.attributes.apply {
                 preferredRefreshRate = best.refreshRate
                 preferredDisplayModeId = best.modeId

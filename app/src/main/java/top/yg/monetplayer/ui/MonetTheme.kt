@@ -29,6 +29,20 @@ import top.yg.monetplayer.data.Appearance
  */
 enum class MotionTier { IMMERSIVE, STANDARD, FULL }
 
+/**
+ * 播放页动画设计：
+ * CLASSIC = 原来的简洁播放页（默认）；
+ * LIVELY = 黑胶唱片、律动声波和新版进度条。
+ */
+enum class PlayerAnimationStyle { CLASSIC, LIVELY }
+
+/**
+ * 经典播放页的进度条样式：
+ * STANDARD = 原来的直线滑块；WAVY = Material 3 波浪进度条。
+ * 只作用于经典设计，律动设计有自己固定的进度条。
+ */
+enum class SeekBarStyle { STANDARD, WAVY }
+
 /** Android 12 起支持壁纸 Monet；低版本回落到内置种子。 */
 private fun systemMonet(context: Context, dark: Boolean) = runCatching {
     if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)

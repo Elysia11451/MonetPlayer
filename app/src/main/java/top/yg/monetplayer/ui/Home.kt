@@ -117,6 +117,8 @@ private val DEFAULT_APPEARANCE = Appearance(
     lyricKaraoke = true,
     quality = NeteaseQuality.default,
     onlineFill = true,
+    playerAnimation = PlayerAnimationStyle.CLASSIC,
+    seekBarStyle = SeekBarStyle.STANDARD,
 )
 
 @Composable
@@ -593,7 +595,7 @@ fun HomeView(
                                 appearance = appearance,
                                 songCount = tracks.size,
                                 scanning = scanning,
-                                version = "0.9.2",
+                                version = "0.9.3",
                                 onRescan = rescan,
                                 onImport = { picker.launch(arrayOf("audio/*")) },
                                 onRadius = { dp -> scope.launch { settings.setRadius(dp) } },
@@ -604,6 +606,12 @@ fun HomeView(
                                 onTier = { tier -> scope.launch { settings.setTier(tier) } },
                                 onLyricKaraoke = { on -> scope.launch { settings.setLyricKaraoke(on) } },
                                 onOnlineFill = { on -> scope.launch { settings.setOnlineFill(on) } },
+                                onPlayerAnimation = { style ->
+                                    scope.launch { settings.setPlayerAnimation(style) }
+                                },
+                                onSeekBarStyle = { style ->
+                                    scope.launch { settings.setSeekBarStyle(style) }
+                                },
                                 onQuality = { q -> scope.launch { settings.setQuality(q) } },
                             )
                         }
@@ -729,6 +737,8 @@ fun HomeView(
                             spec2025 = appearance.spec2025,
                             tier = appearance.motionTier,
                             lyricKaraoke = appearance.lyricKaraoke,
+                            playerAnimation = appearance.playerAnimation,
+                            seekBarStyle = appearance.seekBarStyle,
                             onPlayPause = { player.playPause() },
                             onNext = { player.next() },
                             onPrev = { player.prev() },
@@ -792,6 +802,8 @@ fun HomeView(
                                 spec2025 = appearance.spec2025,
                                 tier = appearance.motionTier,
                                 lyricKaraoke = appearance.lyricKaraoke,
+                                playerAnimation = appearance.playerAnimation,
+                                seekBarStyle = appearance.seekBarStyle,
                                 onPlayPause = { player.playPause() },
                                 onNext = { player.next() },
                                 onPrev = { player.prev() },
@@ -941,6 +953,8 @@ private fun PlayerHost(
     spec2025: Boolean,
     tier: MotionTier,
     lyricKaraoke: Boolean,
+    playerAnimation: PlayerAnimationStyle,
+    seekBarStyle: SeekBarStyle,
     onPlayPause: () -> Unit,
     onNext: () -> Unit,
     onPrev: () -> Unit,
@@ -971,6 +985,8 @@ private fun PlayerHost(
         spec2025 = spec2025,
         tier = tier,
         lyricKaraoke = lyricKaraoke,
+        playerAnimation = playerAnimation,
+        seekBarStyle = seekBarStyle,
         onPlayPause = onPlayPause,
         onNext = onNext,
         onPrev = onPrev,

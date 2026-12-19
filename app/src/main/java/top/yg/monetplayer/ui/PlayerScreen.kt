@@ -52,6 +52,7 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -148,6 +149,8 @@ fun PlayerScreen(
     spec2025: Boolean,
     tier: MotionTier,
     lyricKaraoke: Boolean = true,
+    playerAnimation: PlayerAnimationStyle = PlayerAnimationStyle.CLASSIC,
+    seekBarStyle: SeekBarStyle = SeekBarStyle.STANDARD,
     onPlayPause: () -> Unit,
     onNext: () -> Unit,
     onPrev: () -> Unit,
@@ -268,20 +271,22 @@ fun PlayerScreen(
     val scheme = rememberSongScheme(shown, useCoverSeed, spec2025)
     val cs = scheme
     val outerDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    // 经典设计不创建黑胶 / 律动声波，也不走律动进度条；律动设计保持原样。
+    val lively = playerAnimation == PlayerAnimationStyle.LIVELY
 
     // 黑胶：进入播放页时从封面后滑出；播放时匀速旋转。
     // 角度只写进 graphicsLayer / Canvas，不触发整页重组。
     val vinylOut = remember { Animatable(0f) }
     val vinylAngle = remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(visible, shown?.id) {
-        if (visible) {
+    LaunchedEffect(visible, shown?.id, lively) {
+        if (visible && lively) {
             vinylOut.animateTo(1f, animationSpec = ms.slowSpatialSpec())
         } else {
             vinylOut.snapTo(0f)
         }
     }
-    LaunchedEffect(ui.isPlaying, shown?.id) {
-        if (!ui.isPlaying) return@LaunchedEffect
+    LaunchedEffect(ui.isPlaying, shown?.id, lively) {
+        if (!ui.isPlaying || !lively) return@LaunchedEffect
         var last = withFrameNanos { it }
         while (true) {
             val now = withFrameNanos { it }
@@ -421,11 +426,12 @@ fun PlayerScreen(
         val coverGutter = if (full) Space.x5 else 0.dp
         val tabletPaneWidth = if (tablet) (inner - Space.x6) * 0.46f else inner
         val landscapeLeftWidth = (inner - Space.x6) * 0.40f
-        // 封面右侧要留出黑胶滑出的位置：组合宽度约为封面的 1.28 倍。
+        // 律动设计的封面右侧要留出黑胶滑出的位置：组合宽度约为封面的 1.28 倍。
+        val coverFactor = if (lively) 1.28f else 1f
         val coverSide = when {
-            shortLandscape -> minOf(landscapeLeftWidth / 1.28f, maxHeight * 0.66f)
-            tablet -> minOf((tabletPaneWidth - coverGutter * 2) / 1.28f, maxHeight * 0.46f)
-            else -> minOf(inner / 1.28f, maxHeight * if (immersive) 0.46f else 0.42f)
+            shortLandscape -> minOf(landscapeLeftWidth / coverFactor, maxHeight * 0.66f)
+            tablet -> minOf((tabletPaneWidth - coverGutter * 2) / coverFactor, maxHeight * 0.46f)
+            else -> minOf(inner / coverFactor, maxHeight * if (immersive) 0.46f else 0.42f)
         }.coerceAtLeast(96.dp)
         val coverPx = with(density) { coverSide.toPx() }
         val coverShiftPx = coverPx * 0.14f
@@ -609,16 +615,19 @@ fun PlayerScreen(
                             contentAlignment = Alignment.Center,
                         ) {
                             // 黑胶在封面后面：先画唱片，封面再盖住它的左半边。
-                            VinylDisc(
-                                track = shown,
-                                diameter = vinylDiameter,
-                                reveal = { vinylOut.value },
-                                slidePx = vinylSlidePx,
-                                rotation = { vinylAngle.floatValue },
-                                modifier = Modifier.graphicsLayer {
-                                    alpha = if (flying == null) 1f else 0f
-                                },
-                            )
+                            // 只有律动设计有黑胶，经典设计不创建这张唱片。
+                            if (lively) {
+                                VinylDisc(
+                                    track = shown,
+                                    diameter = vinylDiameter,
+                                    reveal = { vinylOut.value },
+                                    slidePx = vinylSlidePx,
+                                    rotation = { vinylAngle.floatValue },
+                                    modifier = Modifier.graphicsLayer {
+                                        alpha = if (flying == null) 1f else 0f
+                                    },
+                                )
+                            }
                             // 封面外再托一层同样圆角的底板：阴影落在 Pager 的裁剪区外，
                             // 滑动的封面本体和底下的光晕都不会被 Pager 裁掉。
                             Box(
@@ -725,11 +734,14 @@ fun PlayerScreen(
                         Spacer(Modifier.weight(1f))
 
                         // 播放时的律动条：在封面和进度之间给一点"正在响"的动感。
-                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                            PlayingWaveform(
-                                active = ui.isPlaying,
-                                modifier = Modifier.fillMaxWidth(0.86f).height(24.dp),
-                            )
+                        // 只属于律动设计；经典设计在封面下方直接放进度条。
+                        if (lively) {
+                            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                PlayingWaveform(
+                                    active = ui.isPlaying,
+                                    modifier = Modifier.fillMaxWidth(0.86f).height(24.dp),
+                                )
+                            }
                         }
 
                         Spacer(Modifier.height(Space.x3))
@@ -740,6 +752,8 @@ fun PlayerScreen(
                             onSeek = onSeek,
                             enterP = enterP,
                             delay = 0.34f,
+                            lively = lively,
+                            seekBarStyle = seekBarStyle,
                         )
 
                         Spacer(Modifier.height(Space.x2))
@@ -811,11 +825,13 @@ fun PlayerScreen(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                             ) {
                                 coverStage(Modifier.fillMaxWidth())
-                                Spacer(Modifier.height(Space.x4))
-                                PlayingWaveform(
-                                    active = ui.isPlaying,
-                                    modifier = Modifier.fillMaxWidth(0.9f).height(20.dp),
-                                )
+                                if (lively) {
+                                    Spacer(Modifier.height(Space.x4))
+                                    PlayingWaveform(
+                                        active = ui.isPlaying,
+                                        modifier = Modifier.fillMaxWidth(0.9f).height(20.dp),
+                                    )
+                                }
                             }
                             Spacer(Modifier.width(Space.x6))
                             Column(
@@ -869,6 +885,8 @@ fun PlayerScreen(
                                     onSeek = onSeek,
                                     enterP = enterP,
                                     delay = 0.34f,
+                                    lively = lively,
+                                    seekBarStyle = seekBarStyle,
                                 )
 
                                 Spacer(Modifier.height(Space.x2))
@@ -1014,6 +1032,8 @@ fun PlayerScreen(
                                     onSeek = onSeek,
                                     enterP = { 1f },
                                     delay = 0f,
+                                    lively = lively,
+                                    seekBarStyle = seekBarStyle,
                                 )
 
                                 Spacer(Modifier.height(Space.x2))
@@ -1454,67 +1474,190 @@ private fun SeekBlock(
     onSeek: (Long) -> Unit,
     enterP: () -> Float,
     delay: Float,
+    lively: Boolean,
+    seekBarStyle: SeekBarStyle,
 ) {
     val cs = MaterialTheme.colorScheme
-    val duration = ui.durationMs
-    val enabled = duration > 0L
+    if (lively) {
+        val duration = ui.durationMs
+        val enabled = duration > 0L
+        var drag by remember { mutableStateOf<Float?>(null) }
+        var pending by remember { mutableStateOf<Float?>(null) }
+        val actual = progress().coerceIn(0f, 1f)
+        LaunchedEffect(actual, pending) {
+            val p = pending ?: return@LaunchedEffect
+            if (abs(actual - p) < 0.01f) {
+                pending = null
+            } else {
+                delay(700)
+                pending = null
+            }
+        }
+        val value = (drag ?: pending ?: actual).coerceIn(0f, 1f)
+        val shownPosition = if (drag != null || pending != null) {
+            (value * duration).roundToLong()
+        } else {
+            ui.positionMs
+        }
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .flyIn(enterP, delay = delay, dy = 64.dp),
+        ) {
+            PlayerSeekTrack(
+                value = value,
+                enabled = enabled,
+                dragging = drag != null,
+                onDrag = { f ->
+                    drag = f
+                    pending = null
+                },
+                onSeekFinished = { f ->
+                    drag = null
+                    pending = f
+                    if (enabled) onSeek((f.coerceIn(0f, 1f) * duration).roundToLong())
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(Space.x1))
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = Space.x1),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    mmss(shownPosition),
+                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                    color = cs.onSurfaceVariant,
+                )
+                Spacer(Modifier.weight(1f))
+                Text(
+                    mmss(duration),
+                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                    color = cs.onSurfaceVariant,
+                )
+            }
+        }
+        return
+    }
+    val seekBarModifier = Modifier
+        .fillMaxWidth()
+        .flyIn(enterP, delay = delay, dy = 64.dp)
+    if (seekBarStyle == SeekBarStyle.WAVY) {
+        Md3eWavySeekBar(
+            progress = progress,
+            onSeek = { fraction ->
+                if (ui.durationMs > 0L) onSeek((fraction * ui.durationMs).roundToLong())
+            },
+            modifier = seekBarModifier,
+        )
+    } else {
+        Md3eSeekBar(
+            progress = progress,
+            onSeek = { fraction ->
+                if (ui.durationMs > 0L) onSeek((fraction * ui.durationMs).roundToLong())
+            },
+            modifier = seekBarModifier,
+        )
+    }
+    Row(Modifier.fillMaxWidth().padding(horizontal = Space.x1)) {
+        Text(
+            mmss(ui.positionMs),
+            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+            color = cs.onSurfaceVariant,
+        )
+        Spacer(Modifier.weight(1f))
+        Text(
+            mmss(ui.durationMs),
+            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+            color = cs.onSurfaceVariant,
+        )
+    }
+}
+
+/**
+ * 经典播放页的波浪进度条：M3 官方 LinearWavyProgressIndicator + 与直线滑块相同的
+ * 拖动/回读逻辑（松手后等播放器进度追上来，避免滑块先跳回旧位置）。
+ * 只有经典设计会用到；律动设计有自己的进度条。
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun Md3eWavySeekBar(
+    progress: () -> Float,
+    onSeek: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val cs = MaterialTheme.colorScheme
+    val dark = cs.surface.luminance() < 0.5f
     var drag by remember { mutableStateOf<Float?>(null) }
     var pending by remember { mutableStateOf<Float?>(null) }
     val actual = progress().coerceIn(0f, 1f)
     LaunchedEffect(actual, pending) {
         val p = pending ?: return@LaunchedEffect
-        if (abs(actual - p) < 0.01f) {
-            pending = null
-        } else {
+        if (abs(actual - p) < 0.01f) pending = null
+        else {
             delay(700)
             pending = null
         }
     }
     val value = (drag ?: pending ?: actual).coerceIn(0f, 1f)
-    val shownPosition = if (drag != null || pending != null) {
-        (value * duration).roundToLong()
-    } else {
-        ui.positionMs
+    val dragLatest = rememberUpdatedState<(Float) -> Unit> { f ->
+        drag = f
+        pending = null
     }
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .flyIn(enterP, delay = delay, dy = 64.dp),
+    val finishLatest = rememberUpdatedState<(Float) -> Unit> { f ->
+        drag = null
+        pending = f
+        onSeek(f.coerceIn(0f, 1f))
+    }
+    Box(
+        modifier
+            .height(44.dp)
+            .semantics {
+                contentDescription = "播放进度"
+                progressBarRangeInfo = ProgressBarRangeInfo(value, 0f..1f)
+                setProgress { target ->
+                    val f = target.coerceIn(0f, 1f)
+                    finishLatest.value(f)
+                    true
+                }
+            }
+            .pointerInput(Unit) {
+                val inset = 8.dp.toPx()
+                awaitEachGesture {
+                    val width = size.width.toFloat()
+                    val usable = (width - inset * 2f).coerceAtLeast(1f)
+                    fun fraction(x: Float) = ((x - inset) / usable).coerceIn(0f, 1f)
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    var f = fraction(down.position.x)
+                    dragLatest.value(f)
+                    down.consume()
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed) {
+                            change.consume()
+                            break
+                        }
+                        if (change.position != change.previousPosition) {
+                            f = fraction(change.position.x)
+                            dragLatest.value(f)
+                            change.consume()
+                        }
+                    }
+                    finishLatest.value(f)
+                }
+            },
     ) {
-        PlayerSeekTrack(
-            value = value,
-            enabled = enabled,
-            dragging = drag != null,
-            onDrag = { f ->
-                drag = f
-                pending = null
-            },
-            onSeekFinished = { f ->
-                drag = null
-                pending = f
-                if (enabled) onSeek((f.coerceIn(0f, 1f) * duration).roundToLong())
-            },
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Spacer(Modifier.height(Space.x1))
-        Row(
-            Modifier
+        LinearWavyProgressIndicator(
+            progress = { value },
+            modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = Space.x1),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                mmss(shownPosition),
-                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                color = cs.onSurfaceVariant,
-            )
-            Spacer(Modifier.weight(1f))
-            Text(
-                mmss(duration),
-                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                color = cs.onSurfaceVariant,
-            )
-        }
+                .align(Alignment.Center),
+            color = cs.primary,
+            trackColor = cs.onSurface.copy(alpha = if (dark) 0.22f else 0.14f),
+        )
     }
 }
 

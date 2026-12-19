@@ -1,8 +1,10 @@
 package top.yg.monetplayer.model
 
 import android.net.Uri
+import androidx.compose.runtime.Immutable
 
 /** 一首歌的元数据快照。不含任何“怎么拿到声音”的信息。 */
+@Immutable
 data class Track(
     val id: Long,
     val title: String,
@@ -25,10 +27,16 @@ data class Track(
         get() = "${normalize(title)}|${normalize(artist)}|${durationMs / 1000}"
 
     companion object {
+        // 以前每次 normalize() 都新建两条 Regex；搜索/补歌词时对整库调用会不断分配。
+        private val BRACKET_RE = Regex(
+            "\\s*[-–—（(\\[].*?(feat|ft|remix|live|instrumental|伴奏|现场|版).*?[)）\\]]"
+        )
+        private val SEPARATOR_RE = Regex("[\\s\\-_·、,，.。!?？!]+")
+
         fun normalize(s: String): String = s.lowercase()
             .trim()
-            .replace(Regex("\\s*[-–—（(\\[].*?(feat|ft|remix|live|instrumental|伴奏|现场|版).*?[)）\\]]"), "")
-            .replace(Regex("[\\s\\-_·、,，.。!?？!]+"), " ")
+            .replace(BRACKET_RE, "")
+            .replace(SEPARATOR_RE, " ")
             .trim()
     }
 }
@@ -49,6 +57,7 @@ sealed interface ArtworkKind {
 }
 
 /** 逐字歌词里的一个词（一个汉字或一段字母）：从 [timeMs] 开始唱，唱到下一个词。 */
+@Immutable
 data class LyricWord(val timeMs: Long, val text: String)
 
 /**
@@ -58,6 +67,7 @@ data class LyricWord(val timeMs: Long, val text: String)
  * 显示时比正文小一号、更淡，绝不和正文抢视觉权重。
  * [words] 是逐字时间轴，普通 LRC 为空——两条路走同一个渲染器。
  */
+@Immutable
 data class LyricLine(
     val timeMs: Long?,
     val text: String,
@@ -65,6 +75,7 @@ data class LyricLine(
     val words: List<LyricWord> = emptyList(),
 )
 
+@Immutable
 data class Lyric(val lines: List<LyricLine>) {
     val synced: Boolean get() = lines.any { it.timeMs != null }
     val hasTranslation: Boolean get() = lines.any { !it.translation.isNullOrBlank() }

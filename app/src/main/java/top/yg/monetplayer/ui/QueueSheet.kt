@@ -144,7 +144,11 @@ fun QueueSheet(
                 modifier = Modifier.heightIn(max = 420.dp),
                 contentPadding = PaddingValues(bottom = Space.x8),
             ) {
-                itemsIndexed(items, key = { _, t -> t.id }) { i, track ->
+                itemsIndexed(
+                    items,
+                    key = { _, t -> t.id },
+                    contentType = { _, _ -> "queue-row" },
+                ) { i, track ->
                     val playing = i == currentIndex
                     ReorderableItem(reorderState, key = track.id) { _ ->
                     Row(

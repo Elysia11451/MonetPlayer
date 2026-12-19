@@ -82,12 +82,14 @@ fun SettingsScreen(
     onTier: (MotionTier) -> Unit,
     onLyricKaraoke: (Boolean) -> Unit = {},
     onOnlineFill: (Boolean) -> Unit = {},
+    onPlayerAnimation: (PlayerAnimationStyle) -> Unit = {},
+    onSeekBarStyle: (SeekBarStyle) -> Unit = {},
     onQuality: (NeteaseQuality) -> Unit = {},
     onRadius: (Int) -> Unit = {},
     onSpec2025: (Boolean) -> Unit = {},
     songCount: Int = 0,
     scanning: Boolean = false,
-    version: String = "0.9.2",
+    version: String = "0.9.3",
     onRescan: () -> Unit = {},
     onImport: () -> Unit = {},
     modifier: Modifier = Modifier,
@@ -232,15 +234,27 @@ fun SettingsScreen(
 
         SectionTitle("界面")
         SegmentedGroup {
-            MotionItem(
+            AnimationDesignItem(
                 index = 0,
-                count = 2,
+                count = 4,
+                style = appearance.playerAnimation,
+                onStyle = onPlayerAnimation,
+            )
+            SeekBarStyleItem(
+                index = 1,
+                count = 4,
+                style = appearance.seekBarStyle,
+                onStyle = onSeekBarStyle,
+            )
+            MotionItem(
+                index = 2,
+                count = 4,
                 tier = appearance.motionTier,
                 onTier = onTier,
             )
             RadiusItem(
-                index = 1,
-                count = 2,
+                index = 3,
+                count = 4,
                 value = appearance.cardRadius,
                 onChange = onRadius,
             )
@@ -587,6 +601,109 @@ private fun ValuePill(text: String) {
         )
         Spacer(Modifier.width(Space.x1))
         ChevronDown(cs.onSurfaceVariant)
+    }
+}
+
+/**
+ * 播放页动画设计：经典（原来的简洁播放页）或律动（黑胶、声波和新进度条）。
+ * 和动效风格一样，说明文字和分段按钮放在同一行的 supporting 区里，
+ * 组内只有这一项，边角保持完整。
+ */
+@Composable
+private fun AnimationDesignItem(
+    index: Int,
+    count: Int,
+    style: PlayerAnimationStyle,
+    onStyle: (PlayerAnimationStyle) -> Unit,
+) {
+    val cs = MaterialTheme.colorScheme
+    val hint = when (style) {
+        PlayerAnimationStyle.CLASSIC -> "原来的播放页"
+        PlayerAnimationStyle.LIVELY -> "黑胶、律动声波与新进度条"
+    }
+    SegmentedListItem(
+        shapes = itemShapes(index, count),
+        colors = itemColors(),
+        supportingContent = {
+            Column(Modifier.fillMaxWidth()) {
+                Text(
+                    hint,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = cs.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(Space.x3))
+                Md3eSegmentedRow(
+                    options = listOf("经典", "律动"),
+                    selectedIndex = when (style) {
+                        PlayerAnimationStyle.CLASSIC -> 0
+                        PlayerAnimationStyle.LIVELY -> 1
+                    },
+                    onSelect = { i ->
+                        onStyle(
+                            if (i == 0) PlayerAnimationStyle.CLASSIC
+                            else PlayerAnimationStyle.LIVELY
+                        )
+                    },
+                )
+            }
+        },
+    ) {
+        Text(
+            "动画设计",
+            style = MaterialTheme.typography.bodyLarge,
+            color = cs.onSurface,
+        )
+    }
+}
+
+/**
+ * 经典播放页的进度条样式：标准直线或 M3 波浪。
+ * 律动设计固定使用自己的新进度条，不受这里影响。
+ */
+@Composable
+private fun SeekBarStyleItem(
+    index: Int,
+    count: Int,
+    style: SeekBarStyle,
+    onStyle: (SeekBarStyle) -> Unit,
+) {
+    val cs = MaterialTheme.colorScheme
+    val hint = when (style) {
+        SeekBarStyle.STANDARD -> "经典播放页的直线滑块"
+        SeekBarStyle.WAVY -> "经典播放页的 M3 波浪进度条"
+    }
+    SegmentedListItem(
+        shapes = itemShapes(index, count),
+        colors = itemColors(),
+        supportingContent = {
+            Column(Modifier.fillMaxWidth()) {
+                Text(
+                    hint,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = cs.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(Space.x3))
+                Md3eSegmentedRow(
+                    options = listOf("标准", "波浪"),
+                    selectedIndex = when (style) {
+                        SeekBarStyle.STANDARD -> 0
+                        SeekBarStyle.WAVY -> 1
+                    },
+                    onSelect = { i ->
+                        onStyle(
+                            if (i == 0) SeekBarStyle.STANDARD
+                            else SeekBarStyle.WAVY
+                        )
+                    },
+                )
+            }
+        },
+    ) {
+        Text(
+            "进度条样式",
+            style = MaterialTheme.typography.bodyLarge,
+            color = cs.onSurface,
+        )
     }
 }
 

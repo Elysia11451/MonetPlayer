@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -102,6 +103,8 @@ fun SearchScreen(
         runCatching { focusRequester.requestFocus() }
     }
     val favoriteSet = remember(favoriteIds) { favoriteIds.toSet() }
+    val resultsGridState = rememberLazyGridState()
+    val resultsScrolled = rememberGridScrolled(resultsGridState)
 
     val results = remember(query, tracks) {
         val q = query.trim()
@@ -232,6 +235,7 @@ fun SearchScreen(
 
         Spacer(Modifier.height(Space.x4))
 
+        Box(Modifier.fillMaxSize()) {
         if (query.isBlank()) {
             SearchHistoryPanel(
                 history = history,
@@ -259,9 +263,10 @@ fun SearchScreen(
                 results.isEmpty() -> Hint("没有匹配的歌曲")
                 else -> LazyVerticalGrid(
                     columns = GridCells.Fixed(if (wide) 2 else 1),
+                    state = resultsGridState,
                     modifier = Modifier
                         .fillMaxSize()
-                        .scrollEdgeBlur(top = false, bottom = true),
+                        .scrollEdgeBlur(top = resultsScrolled, bottom = true),
                     contentPadding = PaddingValues(
                         start = Space.x4,
                         end = Space.x4,
@@ -270,7 +275,11 @@ fun SearchScreen(
                     verticalArrangement = Arrangement.spacedBy(CardTokens.gap),
                     horizontalArrangement = Arrangement.spacedBy(Space.x3),
                 ) {
-                    gridItems(results, key = { it.id }) { t ->
+                    gridItems(
+                        results,
+                        key = { it.id },
+                        contentType = { "track-row" },
+                    ) { t ->
                         TrackRow(
                             track = t,
                             playing = t.id == currentId,
@@ -304,9 +313,10 @@ fun SearchScreen(
                 onlineResults.isEmpty() -> Hint("没有找到歌曲")
                 else -> LazyVerticalGrid(
                     columns = GridCells.Fixed(if (wide) 2 else 1),
+                    state = resultsGridState,
                     modifier = Modifier
                         .fillMaxSize()
-                        .scrollEdgeBlur(top = false, bottom = true),
+                        .scrollEdgeBlur(top = resultsScrolled, bottom = true),
                     contentPadding = PaddingValues(
                         start = Space.x4,
                         end = Space.x4,
@@ -315,7 +325,11 @@ fun SearchScreen(
                     verticalArrangement = Arrangement.spacedBy(CardTokens.gap),
                     horizontalArrangement = Arrangement.spacedBy(Space.x3),
                 ) {
-                    gridItems(onlineResults, key = { it.id }) { t ->
+                    gridItems(
+                        onlineResults,
+                        key = { it.id },
+                        contentType = { "track-row" },
+                    ) { t ->
                         TrackRow(
                             track = t,
                             playing = t.id == currentId,
@@ -327,6 +341,13 @@ fun SearchScreen(
                     }
                 }
             }
+        }
+            TopEdgeScrim(
+                visible = resultsScrolled,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .height(Space.x6),
+            )
         }
     }
     }
@@ -377,7 +398,11 @@ private fun SearchHistoryPanel(
                 contentPadding = PaddingValues(bottom = LocalHomeBottomPadding.current + Space.x4),
                 verticalArrangement = Arrangement.spacedBy(Space.x1),
             ) {
-                items(history, key = { it }) { item ->
+                items(
+                    history,
+                    key = { it },
+                    contentType = { "history-row" },
+                ) { item ->
                     Row(
                         Modifier
                             .fillMaxWidth()

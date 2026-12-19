@@ -34,6 +34,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
@@ -285,8 +286,7 @@ fun PlaylistsScreen(
                     onOpen = { openedId = it },
                     onOpenOnline = { openedOnline = it },
                     modifier = Modifier
-                        .fillMaxSize()
-                        .scrollEdgeBlur(top = false, bottom = true),
+                        .fillMaxSize(),
                 )
             }
         }
@@ -359,61 +359,85 @@ private fun PlaylistGrid(
     loggedIn: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
-    LazyVerticalGrid(
-        columns = GridCells.Adaptive(minSize = 164.dp),
-        modifier = modifier,
-        contentPadding = PaddingValues(
-            start = Page.horizontal,
-            end = Page.horizontal,
-            top = Space.x2,
-            bottom = maxOf(Space.x8 * 3, LocalHomeBottomPadding.current + Space.x4),
-        ),
-        horizontalArrangement = Arrangement.spacedBy(Space.x3),
-        verticalArrangement = Arrangement.spacedBy(Space.x4),
-    ) {
-        if (onlinePlaylists.isNotEmpty()) {
-            item(
-                key = "netease-head",
-                span = { GridItemSpan(maxLineSpan) },
-            ) {
-                Md3eSectionLabel("我的网易云歌单")
+    val gridState = rememberLazyGridState()
+    val scrolled = rememberGridScrolled(gridState)
+    Box(modifier) {
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive(minSize = 164.dp),
+            state = gridState,
+            modifier = Modifier
+                .fillMaxSize()
+                .scrollEdgeBlur(top = scrolled, bottom = true),
+            contentPadding = PaddingValues(
+                start = Page.horizontal,
+                end = Page.horizontal,
+                top = Space.x2,
+                bottom = maxOf(Space.x8 * 3, LocalHomeBottomPadding.current + Space.x4),
+            ),
+            horizontalArrangement = Arrangement.spacedBy(Space.x3),
+            verticalArrangement = Arrangement.spacedBy(Space.x4),
+        ) {
+            if (onlinePlaylists.isNotEmpty()) {
+                item(
+                    key = "netease-head",
+                    span = { GridItemSpan(maxLineSpan) },
+                    contentType = "section",
+                ) {
+                    Md3eSectionLabel("我的网易云歌单")
+                }
+                items(
+                    onlinePlaylists,
+                    key = { "netease-${it.id}" },
+                    contentType = { "netease-card" },
+                ) { playlist ->
+                    NeteasePlaylistCard(
+                        playlist = playlist,
+                        onClick = { onOpenOnline(playlist) },
+                    )
+                }
+            } else if (!showLocal) {
+                item(
+                    key = "netease-empty",
+                    span = { GridItemSpan(maxLineSpan) },
+                ) {
+                    Text(
+                        if (loggedIn) "暂未获取到网易云歌单" else "在设置里登录网易云账号后显示歌单",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(vertical = Space.x8),
+                    )
+                }
             }
-            items(onlinePlaylists, key = { "netease-${it.id}" }) { playlist ->
-                NeteasePlaylistCard(
-                    playlist = playlist,
-                    onClick = { onOpenOnline(playlist) },
-                )
-            }
-        } else if (!showLocal) {
-            item(
-                key = "netease-empty",
-                span = { GridItemSpan(maxLineSpan) },
-            ) {
-                Text(
-                    if (loggedIn) "暂未获取到网易云歌单" else "在设置里登录网易云账号后显示歌单",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(vertical = Space.x8),
-                )
+            if (showLocal) {
+                item(
+                    key = "local-head",
+                    span = { GridItemSpan(maxLineSpan) },
+                    contentType = "section",
+                ) {
+                    Md3eSectionLabel("本地歌单")
+                }
+                items(
+                    playlists,
+                    key = { it.id },
+                    contentType = { "local-card" },
+                ) { playlist ->
+                    val covers = playlist.ids.take(4).mapNotNull { tracksById[it] }
+                    PlaylistCard(
+                        name = playlist.name,
+                        count = playlist.ids.count { it in tracksById },
+                        covers = covers,
+                        onClick = { onOpen(playlist.id) },
+                    )
+                }
             }
         }
-        if (showLocal) {
-            item(
-                key = "local-head",
-                span = { GridItemSpan(maxLineSpan) },
-            ) {
-                Md3eSectionLabel("本地歌单")
-            }
-            items(playlists, key = { it.id }) { playlist ->
-                val covers = playlist.ids.take(4).mapNotNull { tracksById[it] }
-                PlaylistCard(
-                    name = playlist.name,
-                    count = playlist.ids.count { it in tracksById },
-                    covers = covers,
-                    onClick = { onOpen(playlist.id) },
-                )
-            }
-        }
+        // 列表开始滚动时，在分段栏下方淡入一层阴影，并让列表上缘一起变糊。
+        TopEdgeScrim(
+            visible = scrolled,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .height(Space.x6),
+        )
     }
 }
 

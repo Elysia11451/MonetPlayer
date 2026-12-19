@@ -17,8 +17,8 @@ android {
         // Android 17（API 37）：大屏方向/尺寸调整限制已不能退出，
         // 本地网络、CT、后台音频等目标 37 的行为一起适配。
         targetSdk = 37
-        versionCode = 98
-        versionName = "0.9.2"
+        versionCode = 99
+        versionName = "0.9.3"
     }
 
     androidResources {
@@ -76,6 +76,8 @@ dependencies {
     implementation(libs.reorderable)
     implementation(libs.kyant.shapes)
     implementation(libs.kyant.capsule)
+    implementation(libs.haze)
+    implementation(libs.haze.blur)
 
     implementation(libs.compose.ui)
     implementation(libs.compose.ui.graphics)

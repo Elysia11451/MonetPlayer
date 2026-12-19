@@ -36,6 +36,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed as lazyItemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
@@ -74,6 +75,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.chrisbanes.haze.HazeInput
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
+import dev.chrisbanes.haze.blur.HazeBlurStyle
+import dev.chrisbanes.haze.blur.hazeBlur
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -224,14 +230,34 @@ fun NeteaseHomeScreen(
         }
     }
 
+    val scrolled = rememberListScrolled(state.gridState)
+    val hazeState = rememberHazeState()
+    // Haze 2.3.0（Apache-2.0）：顶栏真正把下方列表糊掉，而不是只叠一层半透明色。
+    // 低版本 Android 自动退回半透明遮罩。
+    val hazeStyle = remember(cs.surfaceContainerLowest) {
+        HazeBlurStyle {
+            blurRadius(18.dp)
+            backgroundColor(cs.surfaceContainerLowest.copy(alpha = 0.55f))
+        }
+    }
     val searchRow: @Composable () -> Unit = {
-        Row(
+        Box(
             Modifier
                 .fillMaxWidth()
-                .padding(horizontal = Page.horizontal, vertical = Space.x1),
-            horizontalArrangement = Arrangement.spacedBy(Space.x2),
-            verticalAlignment = Alignment.CenterVertically,
+                .hazeBlur(
+                    input = HazeInput.Sources(hazeState),
+                    style = hazeStyle,
+                )
         ) {
+            // 顶栏自己带一层会随滚动淡入的底：列表从下面经过时不再透出来。
+            TopEdgeScrim(visible = scrolled, modifier = Modifier.matchParentSize())
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = Page.horizontal, vertical = Space.x1),
+                horizontalArrangement = Arrangement.spacedBy(Space.x2),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
             Row(
                 Modifier
                     .weight(1f)
@@ -283,6 +309,7 @@ fun NeteaseHomeScreen(
                     },
                 )
             }
+        }
         }
     }
 
@@ -381,7 +408,10 @@ fun NeteaseHomeScreen(
                                 (156.dp + Space.x3)).toInt().coerceAtLeast(1)
                             LazyColumn(
                                 state = state.gridState,
-                                modifier = Modifier.fillMaxSize(),
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .hazeSource(hazeState)
+                                    .scrollEdgeBlur(top = scrolled, bottom = true),
                                 contentPadding = PaddingValues(
                                     start = Page.horizontal,
                                     end = Page.horizontal,
@@ -394,7 +424,7 @@ fun NeteaseHomeScreen(
                                 verticalArrangement = Arrangement.spacedBy(Space.x2),
                             ) {
                                 if (state.songs.isNotEmpty()) {
-                                    item(key = "daily-head") {
+                                    item(key = "daily-head", contentType = "daily-head") {
                                         DailyHero(
                                             count = state.songs.size,
                                             onPlay = { onPlay(state.songs, 0) },
@@ -403,6 +433,7 @@ fun NeteaseHomeScreen(
                                     lazyItemsIndexed(
                                         items = state.songs,
                                         key = { _, t -> "song-${t.id}" },
+                                        contentType = { _, _ -> "song" },
                                     ) { index, track ->
                                         val rowModifier = if (tier == MotionTier.FULL) {
                                             val p by animateFloatAsState(
@@ -427,12 +458,13 @@ fun NeteaseHomeScreen(
                                 }
 
                                 if (state.recs.isNotEmpty()) {
-                                    item(key = "rec-head") {
+                                    item(key = "rec-head", contentType = "section") {
                                         HomeSectionHeader(title = "推荐歌单")
                                     }
                                     items(
                                         items = state.recs.chunked(recColumns),
                                         key = { row -> "rec-row-${row.first().id}" },
+                                        contentType = { "rec-row" },
                                     ) { row ->
                                         Row(
                                             Modifier.fillMaxWidth(),
@@ -632,6 +664,8 @@ fun NeteasePlaylistDetailScreen(
     var reload by remember { mutableIntStateOf(0) }
     // 和本地歌单详情一致：默认封面卡片，标题栏的图标切回列表。
     var cardView by remember(playlist.id) { mutableStateOf(true) }
+    val listState = rememberLazyListState()
+    val scrolled = rememberListScrolled(listState)
 
     LaunchedEffect(playlist.id, reload) {
         loading = tracks.isEmpty()
@@ -747,21 +781,34 @@ fun NeteasePlaylistDetailScreen(
                         showFavorite = false,
                     )
                 } else {
-                    LazyColumn(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .scrollEdgeBlur(top = false, bottom = true),
-                        contentPadding = contentPadding,
-                        verticalArrangement = Arrangement.spacedBy(CardTokens.gap),
-                    ) {
-                        lazyItemsIndexed(tracks, key = { _, t -> t.id }) { index, track ->
-                            TrackRow(
-                                track = track,
-                                playing = track.id == currentId,
-                                onClick = { onPlay(tracks, index) },
-                                elevation = tier != MotionTier.IMMERSIVE,
-                            )
+                    Box(Modifier.fillMaxSize()) {
+                        LazyColumn(
+                            state = listState,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .scrollEdgeBlur(top = scrolled, bottom = true),
+                            contentPadding = contentPadding,
+                            verticalArrangement = Arrangement.spacedBy(CardTokens.gap),
+                        ) {
+                            lazyItemsIndexed(
+                                tracks,
+                                key = { _, t -> t.id },
+                                contentType = { _, _ -> "track-row" },
+                            ) { index, track ->
+                                TrackRow(
+                                    track = track,
+                                    playing = track.id == currentId,
+                                    onClick = { onPlay(tracks, index) },
+                                    elevation = tier != MotionTier.IMMERSIVE,
+                                )
+                            }
                         }
+                        TopEdgeScrim(
+                            visible = scrolled,
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .height(Space.x6),
+                        )
                     }
                 }
             }

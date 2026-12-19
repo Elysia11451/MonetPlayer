@@ -10,7 +10,9 @@ import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import top.yg.monetplayer.ui.MotionTier
+import top.yg.monetplayer.ui.PlayerAnimationStyle
 import top.yg.monetplayer.ui.RadiusSteps
+import top.yg.monetplayer.ui.SeekBarStyle
 import top.yg.monetplayer.netease.NeteaseQuality
 import top.yg.monetplayer.netease.PlaybackQualityPrefs
 
@@ -36,6 +38,10 @@ data class Appearance(
     val quality: NeteaseQuality,
     /** true = 本地歌曲自动联网补全歌词（会把歌名、艺人、时长发给 lrclib）。 */
     val onlineFill: Boolean,
+    /** 播放页动画设计；默认保留原来的简洁播放页。 */
+    val playerAnimation: PlayerAnimationStyle,
+    /** 经典播放页的进度条样式；默认保留原来的直线滑块。 */
+    val seekBarStyle: SeekBarStyle,
 )
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore("settings")
@@ -62,6 +68,12 @@ class SettingsStore(private val context: Context) {
             lyricKaraoke = p[K_KARAOKE] ?: true,
             quality = NeteaseQuality.fromKey(p[K_QUALITY]),
             onlineFill = p[K_ONLINE_FILL] ?: true,
+            playerAnimation = runCatching {
+                PlayerAnimationStyle.valueOf(p[K_PLAYER_ANIMATION] ?: PlayerAnimationStyle.CLASSIC.name)
+            }.getOrDefault(PlayerAnimationStyle.CLASSIC),
+            seekBarStyle = runCatching {
+                SeekBarStyle.valueOf(p[K_SEEKBAR] ?: SeekBarStyle.STANDARD.name)
+            }.getOrDefault(SeekBarStyle.STANDARD),
         )
     }
 
@@ -81,6 +93,10 @@ class SettingsStore(private val context: Context) {
     suspend fun setTier(tier: MotionTier) = context.dataStore.edit { it[K_TIER] = tier.name }
     suspend fun setLyricKaraoke(on: Boolean) = context.dataStore.edit { it[K_KARAOKE] = on }
     suspend fun setOnlineFill(on: Boolean) = context.dataStore.edit { it[K_ONLINE_FILL] = on }
+    suspend fun setPlayerAnimation(style: PlayerAnimationStyle) =
+        context.dataStore.edit { it[K_PLAYER_ANIMATION] = style.name }
+    suspend fun setSeekBarStyle(style: SeekBarStyle) =
+        context.dataStore.edit { it[K_SEEKBAR] = style.name }
     suspend fun setLibrarySort(sort: LibrarySort) = context.dataStore.edit { it[K_SORT] = sort.name }
     suspend fun setQuality(quality: NeteaseQuality) {
         PlaybackQualityPrefs.save(context, quality)
@@ -96,6 +112,8 @@ class SettingsStore(private val context: Context) {
         val K_TIER = stringPreferencesKey("motion_tier")
         val K_KARAOKE = booleanPreferencesKey("lyric_karaoke")
         val K_ONLINE_FILL = booleanPreferencesKey("online_fill")
+        val K_PLAYER_ANIMATION = stringPreferencesKey("player_animation")
+        val K_SEEKBAR = stringPreferencesKey("seekbar_style")
         val K_SORT = stringPreferencesKey("library_sort")
         val K_QUALITY = stringPreferencesKey("quality")
     }

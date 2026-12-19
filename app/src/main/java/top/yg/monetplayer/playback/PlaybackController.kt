@@ -4,6 +4,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.net.Uri
 import androidx.core.net.toUri
+import androidx.compose.runtime.Immutable
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
@@ -28,6 +29,7 @@ import top.yg.monetplayer.model.Track
 import top.yg.monetplayer.netease.NeteaseClient
 
 /** UI 只看这个状态，不知道 Media3 的存在。 */
+@Immutable
 data class PlaybackUi(
     val queue: List<Track> = emptyList(),
     val index: Int = -1,
