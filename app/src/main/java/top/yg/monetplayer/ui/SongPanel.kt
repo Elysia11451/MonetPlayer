@@ -2,6 +2,7 @@ package top.yg.monetplayer.ui
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.Box
@@ -16,7 +17,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -116,14 +116,8 @@ private fun CoverArt(
         if (value == null) value = TrackCovers.loadLarge(context, track)
     }
     val cs = MaterialTheme.colorScheme
-    val tier = LocalMotionTier.current
     val radius = currentCoverRadius(side)
     val shape = remember(radius) { smoothShape(radius) }
-    val elevation = when (tier) {
-        MotionTier.FULL -> 10.dp
-        MotionTier.STANDARD -> 4.dp
-        MotionTier.IMMERSIVE -> 0.dp
-    }
     Box(
         modifier = Modifier
             .size(side)
@@ -143,10 +137,7 @@ private fun CoverArt(
                     }
                 } else Modifier
             )
-            .then(
-                if (elevation > 0.dp) Modifier.shadow(elevation, shape, clip = false)
-                else Modifier
-            )
+            .floatingShadow(shape, elevation = 18.dp)
             .clip(shape)
             .background(cs.surfaceContainerHigh),
         contentAlignment = Alignment.Center,
@@ -167,6 +158,11 @@ private fun CoverArt(
                 modifier = Modifier.fillMaxSize(),
             )
         }
+        Box(
+            Modifier
+                .matchParentSize()
+                .border(1.dp, floatingEdgeBrush(), shape),
+        )
     }
 }
 

@@ -48,8 +48,9 @@ class MetadataFiller(private val context: Context) {
      * 带艺人名的查询直接 miss，中文歌尤其普遍）。所以逐步放宽，
      * 再用时长做客户端校验，避免拿到同名不同曲。
      */
-    suspend fun fetchLyric(track: Track): Lyric? = withContext(Dispatchers.IO) {
+    suspend fun fetchLyric(track: Track, onlineAllowed: Boolean): Lyric? = withContext(Dispatchers.IO) {
         lyricCached(track)?.let { return@withContext it }
+        if (!onlineAllowed) return@withContext null
         if (!hasNetwork()) return@withContext null
         val wantSec = track.durationMs / 1000
         val attempts = buildList {
@@ -91,8 +92,9 @@ class MetadataFiller(private val context: Context) {
     }
 
     /** Deezer 优先（本机实测可达且封面齐全），iTunes 兜底。 */
-    suspend fun fetchCover(track: Track): Bitmap? = withContext(Dispatchers.IO) {
+    suspend fun fetchCover(track: Track, onlineAllowed: Boolean): Bitmap? = withContext(Dispatchers.IO) {
         coverCached(track)?.let { return@withContext it }
+        if (!onlineAllowed) return@withContext null
         if (!hasNetwork()) return@withContext null
         runCatching {
             val bytes = deezerCover(track) ?: itunesCover(track) ?: return@runCatching null
@@ -271,17 +273,23 @@ class MetadataFiller(private val context: Context) {
             }
 
             // 同一时间戳的第二行 = 译文。相同文字的那种重复直接丢掉。
-            val merged = LinkedHashMap<Long?, LyricLine>()
+            // 无时间轴的纯文本歌词不能按 null 时间戳合并，否则所有行会被并成一行。
+            val merged = LinkedHashMap<Long, LyricLine>()
+            val untimed = ArrayList<LyricLine>()
             out.forEach { l ->
-                val old = merged[l.timeMs]
-                merged[l.timeMs] = when {
+                val t = l.timeMs ?: run {
+                    untimed += l
+                    return@forEach
+                }
+                val old = merged[t]
+                merged[t] = when {
                     old == null -> l
                     old.text == l.text -> old
                     old.translation == null -> old.copy(translation = l.text)
                     else -> old
                 }
             }
-            return Lyric(merged.values.sortedBy { it.timeMs ?: Long.MAX_VALUE })
+            return Lyric(merged.values.sortedBy { it.timeMs } + untimed)
         }
 
         /**
@@ -355,7 +363,8 @@ class MetadataFiller(private val context: Context) {
                 val m = TIME_TEXT.find(line)
                 if (m != null) {
                     flush()
-                    val head = line.substring(0, m.range.first)
+                    // TIME_TEXT 从时间戳本身开始匹配；从 match 里取时间，不能取它前面的空串。
+                    val head = m.value.substringBefore("-->").trim()
                     val bits = head.split(':')
                     val hh = bits.getOrNull(0)?.toLongOrNull() ?: 0L
                     val mm = bits.getOrNull(1)?.toLongOrNull() ?: 0L

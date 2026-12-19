@@ -5,6 +5,8 @@ import android.content.SharedPreferences
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import android.webkit.CookieManager
+import android.webkit.WebStorage
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import org.json.JSONObject
@@ -71,6 +73,15 @@ object NeteaseSession {
         cookieValue = null
         _profile.value = null
         runCatching { prefs?.edit()?.remove(KEY_AUTH)?.apply() }
+        // WebView 的 Cookie / WebStorage 是另一份独立登录态，只清加密存储并不能真正退出。
+        runCatching {
+            val cookies = CookieManager.getInstance()
+            cookies.removeAllCookies { cookies.flush() }
+        }
+        runCatching { WebStorage.getInstance().deleteAllData() }
+        // 账号相关的内存缓存（推荐、我的歌单、播放地址）不能跨账号复用。
+        runCatching { NeteaseClient.clearHomeCache() }
+        runCatching { NeteaseClient.clearUrlCache() }
     }
 
     private fun restore() {

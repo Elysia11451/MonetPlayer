@@ -34,6 +34,8 @@ data class Appearance(
     val lyricKaraoke: Boolean,
     /** 在线歌曲默认音质；不可用时由客户端逐级回落。 */
     val quality: NeteaseQuality,
+    /** true = 本地歌曲自动联网补全歌词（会把歌名、艺人、时长发给 lrclib）。 */
+    val onlineFill: Boolean,
 )
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore("settings")
@@ -59,6 +61,7 @@ class SettingsStore(private val context: Context) {
             }.getOrDefault(MotionTier.FULL),
             lyricKaraoke = p[K_KARAOKE] ?: true,
             quality = NeteaseQuality.fromKey(p[K_QUALITY]),
+            onlineFill = p[K_ONLINE_FILL] ?: true,
         )
     }
 
@@ -77,6 +80,7 @@ class SettingsStore(private val context: Context) {
     suspend fun setCoverSeed(on: Boolean) = context.dataStore.edit { it[K_SEED] = on }
     suspend fun setTier(tier: MotionTier) = context.dataStore.edit { it[K_TIER] = tier.name }
     suspend fun setLyricKaraoke(on: Boolean) = context.dataStore.edit { it[K_KARAOKE] = on }
+    suspend fun setOnlineFill(on: Boolean) = context.dataStore.edit { it[K_ONLINE_FILL] = on }
     suspend fun setLibrarySort(sort: LibrarySort) = context.dataStore.edit { it[K_SORT] = sort.name }
     suspend fun setQuality(quality: NeteaseQuality) {
         PlaybackQualityPrefs.save(context, quality)
@@ -91,6 +95,7 @@ class SettingsStore(private val context: Context) {
         val K_DARK = booleanPreferencesKey("dark")
         val K_TIER = stringPreferencesKey("motion_tier")
         val K_KARAOKE = booleanPreferencesKey("lyric_karaoke")
+        val K_ONLINE_FILL = booleanPreferencesKey("online_fill")
         val K_SORT = stringPreferencesKey("library_sort")
         val K_QUALITY = stringPreferencesKey("quality")
     }
