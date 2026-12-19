@@ -593,7 +593,7 @@ fun HomeView(
                                 appearance = appearance,
                                 songCount = tracks.size,
                                 scanning = scanning,
-                                version = "0.9.0",
+                                version = "0.9.1",
                                 onRescan = rescan,
                                 onImport = { picker.launch(arrayOf("audio/*")) },
                                 onRadius = { dp -> scope.launch { settings.setRadius(dp) } },

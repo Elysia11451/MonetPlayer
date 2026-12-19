@@ -462,7 +462,7 @@ fun PlaylistDetailScreen(
  * 方封面 + 底部渐变压字 + 细边框，不是把别人的界面抄过来。
  */
 @Composable
-private fun SongCardGrid(
+internal fun SongCardGrid(
     items: List<Track>,
     currentId: Long?,
     favoriteSet: Set<Long>,
@@ -473,6 +473,7 @@ private fun SongCardGrid(
     onPlay: (Int) -> Unit,
     onLongPress: (Track) -> Unit,
     contentPadding: PaddingValues,
+    showFavorite: Boolean = true,
 ) {
     LazyVerticalGrid(
         columns = GridCells.Adaptive(minSize = 148.dp),
@@ -497,6 +498,7 @@ private fun SongCardGrid(
                 },
                 onLongClick = { onLongPress(track) },
                 onToggleFavorite = { onToggleFavorite(track.id) },
+                showFavorite = showFavorite,
             )
         }
     }
@@ -513,6 +515,7 @@ private fun SongCard(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     onToggleFavorite: () -> Unit,
+    showFavorite: Boolean = true,
 ) {
     val cs = MaterialTheme.colorScheme
     val ms = LocalM3Motion.current
@@ -568,7 +571,7 @@ private fun SongCard(
                 PlayingBars(Color.White, Modifier.size(14.dp))
             }
         }
-        if (!selecting) {
+        if (!selecting && showFavorite) {
             Md3eIconButton(
                 onClick = onToggleFavorite,
                 contentDescription = if (favorite) "取消收藏" else "收藏",
