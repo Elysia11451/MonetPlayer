@@ -17,8 +17,8 @@ android {
         // Android 17（API 37）：大屏方向/尺寸调整限制已不能退出，
         // 本地网络、CT、后台音频等目标 37 的行为一起适配。
         targetSdk = 37
-        versionCode = 94
-        versionName = "0.8.7.0"
+        versionCode = 95
+        versionName = "0.8.8.0"
     }
 
     androidResources {

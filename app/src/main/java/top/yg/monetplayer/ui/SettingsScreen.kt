@@ -87,7 +87,7 @@ fun SettingsScreen(
     onSpec2025: (Boolean) -> Unit = {},
     songCount: Int = 0,
     scanning: Boolean = false,
-    version: String = "0.8.7.0",
+    version: String = "0.8.8.0",
     onRescan: () -> Unit = {},
     onImport: () -> Unit = {},
     modifier: Modifier = Modifier,

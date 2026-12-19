@@ -19,6 +19,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -68,6 +69,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
@@ -75,10 +77,13 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -94,6 +99,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
@@ -174,6 +182,8 @@ fun PlayerScreen(
     var lyricsMode by remember { mutableStateOf(false) }
     // 歌词态里单击歌词：只留下歌词，进度/传输键/顶栏淡出。
     var lyricsMinimal by remember { mutableStateOf(false) }
+    // 手指正在歌词区滑动：暂停时也能让背景流光短暂亮起，继续播放时本来就常亮。
+    var lyricsTouching by remember { mutableStateOf(false) }
     var showQueue by remember { mutableStateOf(false) }
     // 放不出来的提示只在界面上停 3.5 秒：控制器那边一切歌就会清掉，不留着吓人
     var errorMsg by remember { mutableStateOf<String?>(null) }
@@ -381,6 +391,8 @@ fun PlayerScreen(
             tabletPaneWidth - coverGutter * 2,
             maxHeight * if (tablet) 0.46f else if (immersive) 0.50f else 0.42f,
         )
+        val coverRadius = currentCoverRadius(coverSide)
+        val coverShape = remember(coverRadius) { smoothShape(coverRadius) }
         val thumbSide = 40.dp
 
         // 迷你条的封面落点（本页 root 的局部坐标）。Home 里迷你条的几何与这里共用
@@ -497,6 +509,10 @@ fun PlayerScreen(
                         coverCenter = { coverBoxBounds.center - rootOrigin },
                         modifier = Modifier.fillMaxSize(),
                     )
+                    PlayerFlowAura(
+                        active = ui.isPlaying || lyricsTouching,
+                        modifier = Modifier.fillMaxSize(),
+                    )
                     Box(
                         Modifier
                             .fillMaxSize()
@@ -591,6 +607,19 @@ fun PlayerScreen(
                                 .height(coverSide),
                             contentAlignment = Alignment.Center,
                         ) {
+                            // 封面外再托一层同样圆角的底板：阴影落在 Pager 的裁剪区外，
+                            // 滑动的封面本体和底下的光晕都不会被 Pager 裁掉。
+                            Box(
+                                Modifier
+                                    .size(coverSide)
+                                    .graphicsLayer {
+                                        alpha = if (flying == null) 1f else 0f
+                                        translationY = if (flying == null) coverDrag else 0f
+                                    }
+                                    .floatingShadow(coverShape, elevation = 26.dp)
+                                    .clip(coverShape)
+                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                            )
                             Box(
                                 Modifier
                                     .size(coverSide)
@@ -647,12 +676,11 @@ fun PlayerScreen(
                             delay = 0.34f,
                         )
 
-                        Spacer(Modifier.height(Space.x3))
+                        Spacer(Modifier.height(Space.x2))
 
-                        TransportRow(
+                        PlayerControlDock(
                             ui = ui,
-                            full = full,
-                            enterP = enterP,
+                            showExtras = !immersive,
                             onPrev = {
                                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                 if (ui.positionMs > 2000L) onPrev() else step(-1)
@@ -665,24 +693,11 @@ fun PlayerScreen(
                                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                 onPlayPause()
                             },
-                            compact = false,
-                            delay = 0.44f,
+                            onOpenQueue = { showQueue = true },
+                            onSetMode = onSetPlayMode,
                         )
 
-                        Spacer(Modifier.height(Space.x4))
-
-                        // 沉浸模式：只留上一首 / 播放 / 下一首三键 + 进度条
-                        if (!immersive) {
-                            PlayerBottomBar(
-                                ui = ui,
-                                onOpenQueue = { showQueue = true },
-                                onSetMode = onSetPlayMode,
-                                enterP = enterP,
-                                delay = 0.50f,
-                            )
-                        }
-
-                        Spacer(Modifier.height(Space.x4))
+                        Spacer(Modifier.height(Space.x2))
                     }
                     }
                     if (tablet) {
@@ -694,7 +709,12 @@ fun PlayerScreen(
                         ) {
                             albumPane(Modifier.weight(0.46f).fillMaxHeight())
                             Spacer(Modifier.width(Space.x6))
-                            Box(Modifier.weight(0.54f).fillMaxHeight()) {
+                            Box(
+                                Modifier
+                                    .weight(0.54f)
+                                    .fillMaxHeight()
+                                    .lyricsTouchActivity { lyricsTouching = it },
+                            ) {
                                 LyricsRail(
                                     ui = lyricUi,
                                     tier = tier,
@@ -787,6 +807,7 @@ fun PlayerScreen(
                             Modifier
                                 .fillMaxWidth()
                                 .weight(1f)
+                                .lyricsTouchActivity { lyricsTouching = it }
                                 .onLyricsTap(
                                     scope = scope,
                                     onSingleTap = { lyricsMinimal = !lyricsMinimal },
@@ -826,10 +847,9 @@ fun PlayerScreen(
 
                                 Spacer(Modifier.height(Space.x2))
 
-                                TransportRow(
+                                PlayerControlDock(
                                     ui = ui,
-                                    full = full,
-                                    enterP = { 1f },
+                                    showExtras = !immersive,
                                     onPrev = {
                                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                         if (ui.positionMs > 2000L) onPrev() else step(-1)
@@ -842,11 +862,11 @@ fun PlayerScreen(
                                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                         onPlayPause()
                                     },
-                                    compact = true,
-                                    delay = 0f,
+                                    onOpenQueue = { showQueue = true },
+                                    onSetMode = onSetPlayMode,
                                 )
 
-                                Spacer(Modifier.height(Space.x4))
+                                Spacer(Modifier.height(Space.x2))
                             }
                         }
                     }
@@ -1080,7 +1100,112 @@ private fun TrackHeader(
     }
 }
 
-/** 进度条 + 两头时间。播放态和歌词态共用，所以抽出来。 */
+/**
+ * 播放页底部控制矩阵：播放方式、上一首、播放/暂停、下一首、队列全部收进
+ * 同一块悬浮托盘。托盘只包一层，按钮本身不再做玻璃层（避免"glass on glass"）。
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun PlayerControlDock(
+    ui: PlaybackUi,
+    showExtras: Boolean,
+    onPrev: () -> Unit,
+    onNext: () -> Unit,
+    onPlayPause: () -> Unit,
+    onOpenQueue: () -> Unit,
+    onSetMode: (Int) -> Unit,
+) {
+    val cs = MaterialTheme.colorScheme
+    val ms = LocalM3Motion.current
+    val mode = ui.playMode
+    val modeLabel = when (mode) {
+        1 -> "随机播放"
+        2 -> "单曲循环"
+        else -> "顺序播放"
+    }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .floatingPanel(
+                shape = capsuleShape(),
+                elevation = 16.dp,
+                container = cs.surfaceContainerHigh,
+            )
+            .padding(horizontal = Space.x2, vertical = Space.x2),
+        horizontalArrangement = Arrangement.SpaceEvenly,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (showExtras) {
+            Md3eIconButton(
+                onClick = { onSetMode((mode + 1) % 3) },
+                contentDescription = "播放方式：$modeLabel",
+                variant = Md3eVariant.TEXT,
+                size = 56.dp,
+                icon = { c ->
+                    when (mode) {
+                        1 -> ShuffleIcon(color = c, size = 24.dp)
+                        2 -> RepeatIcon(one = true, color = c, size = 24.dp)
+                        else -> SequentialIcon(color = c, size = 24.dp)
+                    }
+                },
+            )
+        }
+        Md3eIconButton(
+            onClick = onPrev,
+            contentDescription = "上一首",
+            variant = Md3eVariant.TEXT,
+            size = 56.dp,
+            icon = { c -> PrevIcon(color = c, size = 24.dp) },
+        )
+        Md3eIconButton(
+            onClick = onPlayPause,
+            contentDescription = if (ui.isPlaying) "暂停" else "播放",
+            variant = Md3eVariant.FILLED,
+            size = 56.dp,
+            icon = { c ->
+                AnimatedContent(
+                    targetState = ui.isPlaying,
+                    transitionSpec = {
+                        (scaleIn(ms.defaultSpatialSpec(), initialScale = 0.55f) +
+                            fadeIn(ms.fastEffectsSpec()))
+                            .togetherWith(
+                                scaleOut(ms.defaultSpatialSpec(), targetScale = 0.55f) +
+                                    fadeOut(ms.fastEffectsSpec())
+                            )
+                    },
+                    label = "playpause",
+                ) { playing ->
+                    if (playing) PauseIcon(color = c, size = 26.dp)
+                    else PlayIcon(color = c, size = 26.dp)
+                }
+            },
+        )
+        Md3eIconButton(
+            onClick = onNext,
+            contentDescription = "下一首",
+            variant = Md3eVariant.TEXT,
+            size = 56.dp,
+            icon = { c -> NextIcon(color = c, size = 24.dp) },
+        )
+        if (showExtras) {
+            Md3eIconButton(
+                onClick = onOpenQueue,
+                contentDescription = "播放队列",
+                variant = Md3eVariant.TEXT,
+                size = 56.dp,
+                icon = { c -> QueueIcon(color = c, size = 24.dp) },
+            )
+        }
+    }
+}
+
+/**
+ * 进度条 + 两头时间。播放态和歌词态共用，所以抽出来。
+ *
+ * 参考 Apple Music 的交互原则（细轨、拖动时轨道变粗/滑块变大、拖动过程中时间实时跟随），
+ * 但不复制它的配色和组件：轨道填充走当前歌曲的 Material 配色，滑块是 light knob + primary ring，
+ * 拖动结束后的位置等待逻辑也继续保留。
+ */
 @Composable
 private fun SeekBlock(
     progress: () -> Float,
@@ -1090,26 +1215,195 @@ private fun SeekBlock(
     delay: Float,
 ) {
     val cs = MaterialTheme.colorScheme
-    Md3eSeekBar(
-        progress = progress,
-        onSeek = { fraction -> if (ui.durationMs > 0L) onSeek((fraction * ui.durationMs).roundToLong()) },
-        modifier = Modifier
+    val duration = ui.durationMs
+    val enabled = duration > 0L
+    var drag by remember { mutableStateOf<Float?>(null) }
+    var pending by remember { mutableStateOf<Float?>(null) }
+    val actual = progress().coerceIn(0f, 1f)
+    LaunchedEffect(actual, pending) {
+        val p = pending ?: return@LaunchedEffect
+        if (abs(actual - p) < 0.01f) {
+            pending = null
+        } else {
+            delay(700)
+            pending = null
+        }
+    }
+    val value = (drag ?: pending ?: actual).coerceIn(0f, 1f)
+    val shownPosition = if (drag != null || pending != null) {
+        (value * duration).roundToLong()
+    } else {
+        ui.positionMs
+    }
+    Column(
+        Modifier
             .fillMaxWidth()
             .flyIn(enterP, delay = delay, dy = 64.dp),
+    ) {
+        PlayerSeekTrack(
+            value = value,
+            enabled = enabled,
+            dragging = drag != null,
+            onDrag = { f ->
+                drag = f
+                pending = null
+            },
+            onSeekFinished = { f ->
+                drag = null
+                pending = f
+                if (enabled) onSeek((f.coerceIn(0f, 1f) * duration).roundToLong())
+            },
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(Space.x1))
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = Space.x1),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                mmss(shownPosition),
+                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                color = cs.onSurfaceVariant,
+            )
+            Spacer(Modifier.weight(1f))
+            Text(
+                mmss(duration),
+                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                color = cs.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+/**
+ * 可拖动的进度轨道。
+ *
+ * 视觉上像一条很细的线，手指按住时变粗、滑块变大一档；松手后通过 [onSeekFinished]
+ * 通知播放器，等待进度回报的逻辑由外层 [SeekBlock] 负责。
+ */
+@Composable
+private fun PlayerSeekTrack(
+    value: Float,
+    enabled: Boolean,
+    dragging: Boolean,
+    onDrag: (Float) -> Unit,
+    onSeekFinished: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val cs = MaterialTheme.colorScheme
+    val dark = cs.surface.luminance() < 0.5f
+    val dragLatest = rememberUpdatedState(onDrag)
+    val finishLatest = rememberUpdatedState(onSeekFinished)
+    val trackHeight by animateFloatAsState(
+        targetValue = if (dragging) 7f else 4f,
+        animationSpec = tween(durationMillis = 160),
+        label = "seek-track",
     )
-    // 官方 typography：Music player timecode → label（labelMedium 12sp / 16sp / Medium）
-    Row(Modifier.fillMaxWidth().padding(horizontal = Space.x1)) {
-        Text(
-            mmss(ui.positionMs),
-            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-            color = cs.onSurfaceVariant,
-        )
-        Spacer(Modifier.weight(1f))
-        Text(
-            mmss(ui.durationMs),
-            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-            color = cs.onSurfaceVariant,
-        )
+    val thumbRadius by animateFloatAsState(
+        targetValue = if (dragging) 10f else 7f,
+        animationSpec = tween(durationMillis = 160),
+        label = "seek-thumb",
+    )
+    Box(
+        modifier
+            .height(44.dp)
+            .graphicsLayer { alpha = if (enabled) 1f else 0.45f }
+            .semantics {
+                contentDescription = "播放进度"
+                progressBarRangeInfo = ProgressBarRangeInfo(value, 0f..1f)
+                setProgress { target ->
+                    if (enabled) {
+                        finishLatest.value(target.coerceIn(0f, 1f))
+                        true
+                    } else {
+                        false
+                    }
+                }
+            }
+            .pointerInput(enabled) {
+                if (!enabled) return@pointerInput
+                val inset = 8.dp.toPx()
+                awaitEachGesture {
+                    val width = size.width.toFloat()
+                    val usable = (width - inset * 2f).coerceAtLeast(1f)
+                    fun fraction(x: Float) = ((x - inset) / usable).coerceIn(0f, 1f)
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    var f = fraction(down.position.x)
+                    dragLatest.value(f)
+                    down.consume()
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed) {
+                            change.consume()
+                            break
+                        }
+                        if (change.position != change.previousPosition) {
+                            f = fraction(change.position.x)
+                            dragLatest.value(f)
+                            change.consume()
+                        }
+                    }
+                    finishLatest.value(f)
+                }
+            },
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            val inset = 8.dp.toPx()
+            val usable = (size.width - inset * 2f).coerceAtLeast(1f)
+            val cy = size.height / 2f
+            val h = trackHeight.dp.toPx()
+            val corner = CornerRadius(h / 2f, h / 2f)
+            val x = inset + usable * value.coerceIn(0f, 1f)
+            drawRoundRect(
+                color = cs.onSurface.copy(alpha = if (dark) 0.22f else 0.14f),
+                topLeft = Offset(inset, cy - h / 2f),
+                size = Size(usable, h),
+                cornerRadius = corner,
+            )
+            clipRect(left = inset, top = 0f, right = x, bottom = size.height) {
+                drawRoundRect(
+                    brush = Brush.horizontalGradient(
+                        colors = listOf(cs.primary, cs.tertiary),
+                        startX = inset,
+                        endX = inset + usable,
+                    ),
+                    topLeft = Offset(inset, cy - h / 2f),
+                    size = Size(usable, h),
+                    cornerRadius = corner,
+                )
+            }
+            val r = thumbRadius.dp.toPx()
+            if (dragging) {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(cs.primary.copy(alpha = 0.30f), Color.Transparent),
+                        center = Offset(x, cy),
+                        radius = r * 2.6f,
+                    ),
+                    radius = r * 2.6f,
+                    center = Offset(x, cy),
+                )
+            }
+            drawCircle(
+                color = Color.Black.copy(alpha = if (dark) 0.34f else 0.18f),
+                radius = r * 1.02f,
+                center = Offset(x, cy + 1.dp.toPx()),
+            )
+            drawCircle(
+                color = cs.surfaceBright,
+                radius = r,
+                center = Offset(x, cy),
+            )
+            drawCircle(
+                color = cs.primary.copy(alpha = if (dragging) 0.95f else 0.35f),
+                radius = r,
+                center = Offset(x, cy),
+                style = Stroke(width = 1.5.dp.toPx()),
+            )
+        }
     }
 }
 
@@ -1325,6 +1619,32 @@ private fun ModeSegment(
             fontWeight = if (on) FontWeight.Medium else FontWeight.Normal,
             color = fg,
         )
+    }
+}
+
+/**
+ * 只观察歌词区的按压（不消费事件）：播放暂停时，手指一碰歌词就能让背景流光继续流动。
+ * 在 Initial pass 读取，交给 LazyColumn / onLyricsTap 的手势逻辑保持不变。
+ */
+@Composable
+private fun Modifier.lyricsTouchActivity(onActive: (Boolean) -> Unit): Modifier {
+    val latest = rememberUpdatedState(onActive)
+    return pointerInput(Unit) {
+        awaitPointerEventScope {
+            while (true) {
+                awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                latest.value(true)
+                try {
+                    var pressed: Boolean
+                    do {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        pressed = event.changes.any { it.pressed }
+                    } while (pressed)
+                } finally {
+                    latest.value(false)
+                }
+            }
+        }
     }
 }
 

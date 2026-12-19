@@ -236,8 +236,11 @@ fun NeteaseHomeScreen(
                 Modifier
                     .weight(1f)
                     .height(56.dp)
-                    .clip(capsuleShape())
-                    .background(cs.surfaceContainerHigh)
+                    .floatingPanel(
+                        shape = capsuleShape(),
+                        elevation = 8.dp,
+                        container = cs.surfaceContainerHigh,
+                    )
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = ripple(),
@@ -256,18 +259,30 @@ fun NeteaseHomeScreen(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            Md3eIconButton(
-                onClick = refresh,
-                contentDescription = "刷新推荐",
-                variant = Md3eVariant.TONAL,
-                size = 56.dp,
-                enabled = !state.loading,
-                icon = { c ->
-                    Box(Modifier.graphicsLayer { rotationZ = rotation.value }) {
-                        RefreshIcon(c, size = 22.dp)
-                    }
-                },
-            )
+            Box(
+                Modifier
+                    .size(56.dp)
+                    .floatingPanel(
+                        shape = capsuleShape(),
+                        elevation = 8.dp,
+                        container = cs.secondaryContainer,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Md3eIconButton(
+                    onClick = refresh,
+                    contentDescription = "刷新推荐",
+                    variant = Md3eVariant.TEXT,
+                    size = 56.dp,
+                    enabled = !state.loading,
+                    contentColor = cs.onSecondaryContainer,
+                    icon = { c ->
+                        Box(Modifier.graphicsLayer { rotationZ = rotation.value }) {
+                            RefreshIcon(c, size = 22.dp)
+                        }
+                    },
+                )
+            }
         }
     }
 
