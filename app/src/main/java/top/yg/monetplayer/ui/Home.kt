@@ -111,6 +111,7 @@ private val DEFAULT_APPEARANCE = Appearance(
     motionTier = MotionTier.FULL,
     lyricKaraoke = true,
     quality = NeteaseQuality.default,
+    onlineFill = true,
 )
 
 @Composable
@@ -554,7 +555,7 @@ fun HomeView(
                                 appearance = appearance,
                                 songCount = tracks.size,
                                 scanning = scanning,
-                                version = "0.8.6.1",
+                                version = "0.8.6.2",
                                 onRescan = rescan,
                                 onImport = { picker.launch(arrayOf("audio/*")) },
                                 onRadius = { dp -> scope.launch { settings.setRadius(dp) } },
@@ -564,6 +565,7 @@ fun HomeView(
                                 onCoverSeed = { on -> scope.launch { settings.setCoverSeed(on) } },
                                 onTier = { tier -> scope.launch { settings.setTier(tier) } },
                                 onLyricKaraoke = { on -> scope.launch { settings.setLyricKaraoke(on) } },
+                                onOnlineFill = { on -> scope.launch { settings.setOnlineFill(on) } },
                                 onQuality = { q -> scope.launch { settings.setQuality(q) } },
                             )
                         }
@@ -790,7 +792,7 @@ fun HomeView(
 
     // 卡死看门狗：坏文件不一定报错，只是永远"准备中"。缓冲超过 8 秒就当放不出来，
     // 标记这首坏掉、跳下一首——不然用户看到的就是"一直缓存中，切歌也没用"。
-    LaunchedEffect(current?.id) {
+    LaunchedEffect(current?.id, appearance.onlineFill) {
         var stuck = 0L
         while (true) {
             delay(1000)
@@ -853,7 +855,7 @@ fun HomeView(
             launch {
                 if (!permissionGranted()) return@launch
                 val l = withContext(Dispatchers.IO) {
-                    runCatching { filler.fetchLyric(t) }.getOrNull()
+                    runCatching { filler.fetchLyric(t, appearance.onlineFill) }.getOrNull()
                 }
                 if (l != null && lyricUi.lyric.lines.isEmpty()) {
                     lyricUi = lyricUi.copy(lyric = l)
