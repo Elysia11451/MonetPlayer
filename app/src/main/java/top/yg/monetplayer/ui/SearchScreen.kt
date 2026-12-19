@@ -23,20 +23,17 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.text.input.clearText
-import androidx.compose.foundation.text.input.rememberTextFieldState
-import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SearchBar
-import androidx.compose.material3.SearchBarDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberSearchBarState
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -46,8 +43,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -84,9 +85,7 @@ fun SearchScreen(
 ) {
     val cs = MaterialTheme.colorScheme
     val context = LocalContext.current
-    val textFieldState = rememberTextFieldState("")
-    val searchBarState = rememberSearchBarState()
-    val query = textFieldState.text.toString()
+    var query by remember { mutableStateOf("") }
     var openingId by remember { mutableStateOf<Long?>(null) }
     var source by remember { mutableIntStateOf(initialSource) }
     var onlineResults by remember { mutableStateOf<List<Track>>(emptyList()) }
@@ -96,6 +95,12 @@ fun SearchScreen(
     var history by remember { mutableStateOf(SearchHistoryStore.load(context)) }
     val scope = rememberCoroutineScope()
     val keyboard = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
+    val focusRequester = remember { FocusRequester() }
+    // 这一页就是"来搜索"的：直接聚焦输入框，省掉再点一下才弹键盘。
+    LaunchedEffect(Unit) {
+        runCatching { focusRequester.requestFocus() }
+    }
     val favoriteSet = remember(favoriteIds) { favoriteIds.toSet() }
 
     val results = remember(query, tracks) {
@@ -128,6 +133,21 @@ fun SearchScreen(
         }
     }
 
+    // 键盘上的"搜索"键。本地模式按输入即筛，这里只负责收键盘、记历史；
+    // 网易云模式才真正发请求。
+    val submitSearch: () -> Unit = {
+        val q = query.trim()
+        if (q.isNotEmpty()) {
+            if (source == 1) runOnlineSearch(q)
+            else {
+                SearchHistoryStore.add(context, q)
+                history = SearchHistoryStore.load(context)
+            }
+        }
+        keyboard?.hide()
+        focusManager.clearFocus()
+    }
+
     BoxWithConstraints(modifier.fillMaxSize()) {
     val wide = maxWidth >= 600.dp
     Box(Modifier.fillMaxSize()) {
@@ -158,39 +178,47 @@ fun SearchScreen(
                 )
                 Spacer(Modifier.width(Space.x2))
             }
-            SearchBar(
-                state = searchBarState,
-                modifier = Modifier.weight(1f),
-                inputField = {
-                    SearchBarDefaults.InputField(
-                        textFieldState = textFieldState,
-                        searchBarState = searchBarState,
-                        onSearch = { raw ->
-                            val q = raw.trim()
-                            if (q.isNotEmpty()) {
-                                SearchHistoryStore.add(context, q)
-                                history = SearchHistoryStore.load(context)
-                            }
-                            if (source == 1) runOnlineSearch(q) else keyboard?.hide()
-                        },
-                        placeholder = {
-                            Text(
-                                "搜索歌曲、艺人或专辑",
-                                style = MaterialTheme.typography.bodyLarge,
-                            )
-                        },
-                        leadingIcon = { SearchIcon(LocalContentColor.current) },
-                        trailingIcon = if (query.isNotEmpty()) {
-                            {
-                                IconButton(onClick = { textFieldState.clearText() }) {
-                                    ClearIcon(LocalContentColor.current, Modifier.size(18.dp))
-                                }
-                            }
-                        } else null,
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                        modifier = Modifier.fillMaxWidth(),
+            // 这里不能用 material3 的 SearchBar(state, inputField)：它为了等
+            // ExpandedSearchBar 接管输入，会用 InterceptPlatformTextInput 屏蔽软键盘，
+            // 而本页始终把结果放在下方、从不展开，结果就是点进来打不了字。
+            // 用普通 TextField 做同样的胶囊即可，输入与"搜索"键都正常。
+            TextField(
+                value = query,
+                onValueChange = { query = it },
+                modifier = Modifier
+                    .weight(1f)
+                    .focusRequester(focusRequester),
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodyLarge.copy(color = cs.onSurface),
+                placeholder = {
+                    Text(
+                        "搜索歌曲、艺人或专辑",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = cs.onSurfaceVariant,
                     )
                 },
+                leadingIcon = { SearchIcon(cs.onSurfaceVariant, Modifier.size(22.dp)) },
+                trailingIcon = if (query.isNotEmpty()) {
+                    {
+                        IconButton(onClick = { query = "" }) {
+                            ClearIcon(cs.onSurfaceVariant, Modifier.size(18.dp))
+                        }
+                    }
+                } else null,
+                shape = capsuleShape(),
+                colors = TextFieldDefaults.colors(
+                    focusedContainerColor = cs.surfaceContainerHigh,
+                    unfocusedContainerColor = cs.surfaceContainerHigh,
+                    disabledContainerColor = cs.surfaceContainerHigh,
+                    focusedIndicatorColor = Color.Transparent,
+                    unfocusedIndicatorColor = Color.Transparent,
+                    disabledIndicatorColor = Color.Transparent,
+                    cursorColor = cs.primary,
+                    focusedTextColor = cs.onSurface,
+                    unfocusedTextColor = cs.onSurface,
+                ),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { submitSearch() }),
             )
         }
 
@@ -209,8 +237,13 @@ fun SearchScreen(
                 history = history,
                 modifier = Modifier.padding(horizontal = Page.horizontal),
                 onPick = { item ->
-                    textFieldState.setTextAndPlaceCursorAtEnd(item)
-                    if (source == 1) runOnlineSearch(item) else keyboard?.hide()
+                    query = item
+                    if (source == 1) {
+                        runOnlineSearch(item)
+                    } else {
+                        keyboard?.hide()
+                        focusManager.clearFocus()
+                    }
                 },
                 onRemove = { item ->
                     SearchHistoryStore.remove(context, item)

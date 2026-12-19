@@ -72,6 +72,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Outline
@@ -727,7 +728,7 @@ fun PlayerScreen(
                         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                             PlayingWaveform(
                                 active = ui.isPlaying,
-                                modifier = Modifier.width(96.dp).height(20.dp),
+                                modifier = Modifier.fillMaxWidth(0.86f).height(24.dp),
                             )
                         }
 
@@ -813,7 +814,7 @@ fun PlayerScreen(
                                 Spacer(Modifier.height(Space.x4))
                                 PlayingWaveform(
                                     active = ui.isPlaying,
-                                    modifier = Modifier.width(96.dp).height(20.dp),
+                                    modifier = Modifier.fillMaxWidth(0.9f).height(20.dp),
                                 )
                             }
                             Spacer(Modifier.width(Space.x6))
@@ -1322,9 +1323,34 @@ private fun PlayerControlDock(
                 .fillMaxWidth()
                 .floatingPanel(
                     shape = capsuleShape(),
-                    elevation = 16.dp,
+                    elevation = 18.dp,
                     container = cs.surfaceContainerHigh,
+                    grain = 0.9f,
                 )
+                // 播放页的控制条是整页的"落脚点"：在浮动胶囊的颗粒底上再压一层
+                // 当前歌曲色的横向薄染和左上一道斜向玻璃反光，让它在深色背景上
+                // 有通透的材质感。反光只铺底色，按钮与文字由 drawContent 最后画。
+                .drawWithContent {
+                    drawRect(
+                        Brush.horizontalGradient(
+                            0f to cs.primary.copy(alpha = 0.12f),
+                            0.5f to Color.Transparent,
+                            1f to cs.tertiary.copy(alpha = 0.12f),
+                        )
+                    )
+                    drawRect(
+                        Brush.linearGradient(
+                            colors = listOf(
+                                Color.White.copy(alpha = 0.16f),
+                                Color.White.copy(alpha = 0.02f),
+                                Color.Transparent,
+                            ),
+                            start = Offset(0f, 0f),
+                            end = Offset(size.width, size.height * 1.8f),
+                        )
+                    )
+                    drawContent()
+                }
                 .padding(horizontal = Space.x1, vertical = Space.x2),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically,
