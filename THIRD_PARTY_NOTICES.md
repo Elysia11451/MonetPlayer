@@ -30,13 +30,6 @@ This application is licensed under GPL-3.0. It uses the following third-party li
 - License: Apache License, Version 2.0 (https://www.apache.org/licenses/LICENSE-2.0)
 - Used for: drag-to-reorder in playlist details and the playback queue.
 
-## Haze
-
-- Artifacts: `dev.chrisbanes.haze:haze:2.3.0`, `dev.chrisbanes.haze:haze-blur:2.3.0`
-- Source: https://github.com/chrisbanes/haze
-- License: Apache License, Version 2.0 (https://www.apache.org/licenses/LICENSE-2.0)
-- Used for: blurred backdrop behind the home top bar.
-
 ## Kyant Shapes
 
 - Artifact: `io.github.kyant0:shapes:1.2.1`

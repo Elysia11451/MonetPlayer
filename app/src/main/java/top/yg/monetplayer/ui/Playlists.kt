@@ -100,7 +100,6 @@ fun PlaylistDetailScreen(
     }
 
     val listState = rememberLazyListState()
-    val scrolled = rememberListScrolled(listState)
     val reorderState = rememberReorderableLazyListState(
         lazyListState = listState,
         scrollThresholdPadding = WindowInsets.systemBars.asPaddingValues(),
@@ -319,9 +318,7 @@ fun PlaylistDetailScreen(
             Box(Modifier.fillMaxSize()) {
                 LazyColumn(
                     state = listState,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .scrollEdgeBlur(top = scrolled, bottom = true),
+                    modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(
                         start = Page.horizontal,
                         end = Page.horizontal,
@@ -395,12 +392,6 @@ fun PlaylistDetailScreen(
                         }
                     }
                 }
-                TopEdgeScrim(
-                    visible = scrolled,
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .height(Space.x6),
-                )
             }
         }
     }

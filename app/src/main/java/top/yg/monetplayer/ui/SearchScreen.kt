@@ -30,6 +30,8 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
@@ -104,7 +106,6 @@ fun SearchScreen(
     }
     val favoriteSet = remember(favoriteIds) { favoriteIds.toSet() }
     val resultsGridState = rememberLazyGridState()
-    val resultsScrolled = rememberGridScrolled(resultsGridState)
 
     val results = remember(query, tracks) {
         val q = query.trim()
@@ -181,57 +182,40 @@ fun SearchScreen(
                 )
                 Spacer(Modifier.width(Space.x2))
             }
-            // 这里不能用 material3 的 SearchBar(state, inputField)：它为了等
-            // ExpandedSearchBar 接管输入，会用 InterceptPlatformTextInput 屏蔽软键盘，
-            // 而本页始终把结果放在下方、从不展开，结果就是点进来打不了字。
-            // 用普通 TextField 做同样的胶囊即可，输入与"搜索"键都正常。
-            TextField(
+            // 用统一的 M3E 搜索输入框：外形、容器色与首页的搜索入口一致。
+            // 不使用会等 ExpandedSearchBar 接管的 SearchBar(state)，避免软键盘被屏蔽。
+            Md3eSearchField(
                 value = query,
                 onValueChange = { query = it },
+                placeholder = "搜索歌曲、艺人或专辑",
                 modifier = Modifier
                     .weight(1f)
                     .focusRequester(focusRequester),
-                singleLine = true,
-                textStyle = MaterialTheme.typography.bodyLarge.copy(color = cs.onSurface),
-                placeholder = {
-                    Text(
-                        "搜索歌曲、艺人或专辑",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = cs.onSurfaceVariant,
-                    )
-                },
-                leadingIcon = { SearchIcon(cs.onSurfaceVariant, Modifier.size(22.dp)) },
-                trailingIcon = if (query.isNotEmpty()) {
-                    {
-                        IconButton(onClick = { query = "" }) {
-                            ClearIcon(cs.onSurfaceVariant, Modifier.size(18.dp))
-                        }
-                    }
-                } else null,
-                shape = capsuleShape(),
-                colors = TextFieldDefaults.colors(
-                    focusedContainerColor = cs.surfaceContainerHigh,
-                    unfocusedContainerColor = cs.surfaceContainerHigh,
-                    disabledContainerColor = cs.surfaceContainerHigh,
-                    focusedIndicatorColor = Color.Transparent,
-                    unfocusedIndicatorColor = Color.Transparent,
-                    disabledIndicatorColor = Color.Transparent,
-                    cursorColor = cs.primary,
-                    focusedTextColor = cs.onSurface,
-                    unfocusedTextColor = cs.onSurface,
-                ),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { submitSearch() }),
+                onSearch = submitSearch,
+                onClear = { query = "" },
             )
         }
 
         Spacer(Modifier.height(Space.x3))
-        Md3eSegmentedRow(
-            options = listOf("本地", "网易云"),
-            selectedIndex = source,
-            onSelect = { source = it },
-            modifier = Modifier.padding(horizontal = Page.horizontal),
-        )
+        PrimaryTabRow(
+            selectedTabIndex = source,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = Page.horizontal),
+            containerColor = Color.Transparent,
+            divider = {},
+        ) {
+            Tab(
+                selected = source == 0,
+                onClick = { source = 0 },
+                text = { Text("本地") },
+            )
+            Tab(
+                selected = source == 1,
+                onClick = { source = 1 },
+                text = { Text("网易云") },
+            )
+        }
 
         Spacer(Modifier.height(Space.x4))
 
@@ -264,9 +248,7 @@ fun SearchScreen(
                 else -> LazyVerticalGrid(
                     columns = GridCells.Fixed(if (wide) 2 else 1),
                     state = resultsGridState,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .scrollEdgeBlur(top = resultsScrolled, bottom = true),
+                    modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(
                         start = Space.x4,
                         end = Space.x4,
@@ -314,9 +296,7 @@ fun SearchScreen(
                 else -> LazyVerticalGrid(
                     columns = GridCells.Fixed(if (wide) 2 else 1),
                     state = resultsGridState,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .scrollEdgeBlur(top = resultsScrolled, bottom = true),
+                    modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(
                         start = Space.x4,
                         end = Space.x4,
@@ -342,12 +322,6 @@ fun SearchScreen(
                 }
             }
         }
-            TopEdgeScrim(
-                visible = resultsScrolled,
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .height(Space.x6),
-            )
         }
     }
     }

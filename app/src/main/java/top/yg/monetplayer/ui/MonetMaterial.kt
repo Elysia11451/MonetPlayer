@@ -3,20 +3,11 @@ package top.yg.monetplayer.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.size
-import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -26,7 +17,6 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.unit.dp
 import kotlin.random.Random
 
 /**
@@ -100,119 +90,24 @@ fun GrainOverlay(alpha: Float = 0.05f, modifier: Modifier = Modifier) {
 }
 
 /**
- * 页面底：Material 3 Expressive 的「造型场」。
+ * 页面底：一张干净的 M3 surface。
  *
- * 背景是"造型场"，但不是把几块硬色板贴在墙上：
- * 用官方 Material Shapes 的 SoftBurst / Cookie9Sided / Clover4Leaf 做轮廓，
- * 颜色从 M3 角色在形状中心起亮，向边缘连续化回页面底色——
- * 形状的边界因此慢慢消失，只留下光的方向和一点形状记忆。
- *
- * 所有颜色都是 color roles，没有屏幕里手写的 hex 或 alpha；
- * 底层是一条 surfaceContainerLowest → surfaceContainerLow 的极缓竖直渐变，
- * 让页面本身先有明暗，再叠形状。几何是静态的，不跟滚动、不抢操作。
- *
- * 设计决定（非 M3 token）：形状位置、尺寸、渐变中心与半径是构图数值；
- * 轮廓本身、颜色角色与"用表面音调而不是投影表达层级"来自 M3 / M3E。
+ * 去掉早期版本的多边形「造型场」和装饰柔光：音乐就是这个应用的视觉主体，
+ * 背景只需要用 surface 角色提供安静的底，不再和封面、标题抢注意力。
+ * 参数 [motionTier] 保留是为了不影响调用方，背景不再随动效档位变化。
  */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Suppress("UNUSED_PARAMETER")
 @Composable
 fun AmbientBackdrop(
     motionTier: MotionTier = MotionTier.FULL,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit = {},
 ) {
-    val cs = MaterialTheme.colorScheme
-    val burst = remember { PolygonShape(MaterialShapes.SoftBurst) }
-    val cookie = remember { PolygonShape(MaterialShapes.Cookie9Sided) }
-    val clover = remember { PolygonShape(MaterialShapes.Clover4Leaf) }
     Box(
         modifier
             .fillMaxSize()
-            .clipToBounds()
+            .background(MaterialTheme.colorScheme.surface)
     ) {
-        // 页面底：沉静档用干净的 surface；其余两档保留极缓的音调过渡。
-        Box(
-            Modifier
-                .fillMaxSize()
-                .background(
-                    if (motionTier == MotionTier.IMMERSIVE) {
-                        Brush.verticalGradient(listOf(cs.surface, cs.surface))
-                    } else {
-                        Brush.verticalGradient(
-                            listOf(cs.surfaceContainerLowest, cs.surfaceContainerLow)
-                        )
-                    }
-                )
-        )
-        // 三档动效在背景上也有区别：灵动档保留完整的形状场，标准档只留主光，
-        // 沉静档退回一张干净的渐变底——不是同一张画换弹簧参数。
-        if (motionTier != MotionTier.IMMERSIVE) {
-            AmbientShape(
-                shape = burst,
-                color = if (motionTier == MotionTier.FULL) cs.primaryContainer else cs.secondaryContainer,
-                base = cs.surfaceContainerLowest,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .offset(
-                        x = if (motionTier == MotionTier.FULL) 140.dp else 96.dp,
-                        y = if (motionTier == MotionTier.FULL) (-170).dp else (-128).dp,
-                    )
-                    .size(if (motionTier == MotionTier.FULL) 520.dp else 420.dp),
-                center = Offset(0.30f, 0.34f),
-            )
-        }
-        if (motionTier != MotionTier.IMMERSIVE) {
-            AmbientShape(
-                shape = cookie,
-                color = if (motionTier == MotionTier.FULL) cs.secondaryContainer else cs.surfaceContainerHigh,
-                base = cs.surfaceContainerLowest,
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .offset(x = (-140).dp, y = 110.dp)
-                    .size(420.dp),
-                center = Offset(0.72f, 0.32f),
-            )
-        }
-        if (motionTier == MotionTier.FULL) {
-            AmbientShape(
-                shape = clover,
-                color = cs.tertiaryContainer,
-                base = cs.surfaceContainerLowest,
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .offset(x = (-36).dp, y = 164.dp)
-                    .size(148.dp),
-                center = Offset(0.58f, 0.50f),
-            )
-        }
         content()
     }
-}
-
-/**
- * 形状不是作为实心色块出现，而是作为一块从中心向边缘融回底色的柔光。
- * [center] 和半径倍率是构图设计决定；颜色来自角色，边缘 = 页面底色。
- */
-@Composable
-private fun AmbientShape(
-    shape: Shape,
-    color: Color,
-    base: Color,
-    modifier: Modifier,
-    center: Offset = Offset(0.5f, 0.5f),
-    radiusFactor: Float = 1.02f,
-) {
-    Box(
-        modifier
-            .clip(shape)
-            .drawBehind {
-                drawRect(
-                    Brush.radialGradient(
-                        colors = listOf(color, base),
-                        center = Offset(size.width * center.x, size.height * center.y),
-                        radius = size.minDimension * radiusFactor,
-                    )
-                )
-            }
-    )
 }

@@ -2,6 +2,11 @@
 
 package top.yg.monetplayer.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -25,9 +30,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedIconButton
 import androidx.compose.material3.Slider
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.rememberSliderState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.ripple
 import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.material3.ToggleButtonSize
@@ -40,9 +48,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -227,6 +238,100 @@ fun Md3eIconButton(
             content = content,
         )
     }
+}
+
+/**
+ * M3E 搜索入口：首页顶部的搜索胶囊。只负责显示，点击后进入搜索页。
+ * 几何、容器色、图标与文字样式和 [Md3eSearchField] 保持一致，
+ * 两个页面不再各画一套搜索栏。
+ */
+@Composable
+fun Md3eSearchEntry(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val cs = MaterialTheme.colorScheme
+    Row(
+        modifier
+            .height(56.dp)
+            .clip(capsuleShape())
+            .background(cs.surfaceContainerHigh)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = ripple(),
+                role = Role.Button,
+                onClick = onClick,
+            )
+            .padding(horizontal = Space.x4),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        SearchIcon(cs.onSurfaceVariant, Modifier.size(22.dp))
+        Spacer(Modifier.width(Space.x3))
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodyLarge,
+            color = cs.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/**
+ * M3E 搜索输入框：搜索页使用。外形与首页的 [Md3eSearchEntry] 相同，
+ * 输入、清除和软键盘搜索键都在这里统一处理。
+ */
+@Composable
+fun Md3eSearchField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier,
+    onSearch: () -> Unit = {},
+    onClear: (() -> Unit)? = null,
+) {
+    val cs = MaterialTheme.colorScheme
+    TextField(
+        value = value,
+        onValueChange = onValueChange,
+        modifier = modifier,
+        singleLine = true,
+        textStyle = MaterialTheme.typography.bodyLarge.copy(color = cs.onSurface),
+        placeholder = {
+            Text(
+                placeholder,
+                style = MaterialTheme.typography.bodyLarge,
+                color = cs.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        },
+        leadingIcon = { SearchIcon(cs.onSurfaceVariant, Modifier.size(22.dp)) },
+        trailingIcon = if (value.isNotEmpty()) {
+            {
+                IconButton(
+                    onClick = { if (onClear != null) onClear() else onValueChange("") },
+                ) {
+                    ClearIcon(cs.onSurfaceVariant, Modifier.size(18.dp))
+                }
+            }
+        } else null,
+        shape = capsuleShape(),
+        colors = TextFieldDefaults.colors(
+            focusedContainerColor = cs.surfaceContainerHigh,
+            unfocusedContainerColor = cs.surfaceContainerHigh,
+            disabledContainerColor = cs.surfaceContainerHigh,
+            focusedIndicatorColor = Color.Transparent,
+            unfocusedIndicatorColor = Color.Transparent,
+            disabledIndicatorColor = Color.Transparent,
+            cursorColor = cs.primary,
+            focusedTextColor = cs.onSurface,
+            unfocusedTextColor = cs.onSurface,
+        ),
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(onSearch = { onSearch() }),
+    )
 }
 
 /** 分区标题：MD3E 里那种小小的、拉开字距的标签。 */

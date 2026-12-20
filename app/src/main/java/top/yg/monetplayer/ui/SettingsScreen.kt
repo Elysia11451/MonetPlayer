@@ -88,7 +88,7 @@ fun SettingsScreen(
     onSpec2025: (Boolean) -> Unit = {},
     songCount: Int = 0,
     scanning: Boolean = false,
-    version: String = "0.9.4",
+    version: String = "0.9.3",
     onRescan: () -> Unit = {},
     onImport: () -> Unit = {},
     modifier: Modifier = Modifier,
@@ -125,7 +125,6 @@ fun SettingsScreen(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .scrollEdgeBlur(top = false, bottom = true)
             .padding(horizontal = Page.horizontal),
     ) {
         PageHeader(
@@ -169,11 +168,15 @@ fun SettingsScreen(
 
         SectionTitle("外观")
         SegmentedGroup {
-            ColorVersionItem(
+            ChoiceItem(
                 index = 0,
                 count = 3,
+                title = "配色规范",
+                supporting = "Material 3 配色",
                 value = if (appearance.spec2025) "2025" else "2021",
-                onPick = onSpec2025,
+                options = listOf(ChoiceOption("2021"), ChoiceOption("2025")),
+                selected = if (appearance.spec2025) 1 else 0,
+                onSelect = { onSpec2025(it == 1) },
             )
             SwitchItem(
                 index = 1,
@@ -197,11 +200,15 @@ fun SettingsScreen(
 
         SectionTitle("播放")
         SegmentedGroup {
-            QualityItem(
+            ChoiceItem(
                 index = 0,
                 count = 3,
-                quality = appearance.quality,
-                onPick = onQuality,
+                title = "音质",
+                supporting = "在线歌曲默认音质 · 不可用时自动下一档",
+                value = appearance.quality.label,
+                options = NeteaseQuality.entries.map { ChoiceOption(it.label, it.detail) },
+                selected = NeteaseQuality.entries.indexOf(appearance.quality),
+                onSelect = { onQuality(NeteaseQuality.entries[it]) },
             )
             SwitchItem(
                 index = 1,
@@ -225,23 +232,86 @@ fun SettingsScreen(
 
         SectionTitle("界面")
         SegmentedGroup {
-            AnimationDesignItem(
+            ChoiceItem(
                 index = 0,
                 count = 4,
-                style = appearance.playerAnimation,
-                onStyle = onPlayerAnimation,
+                title = "动画设计",
+                supporting = when (appearance.playerAnimation) {
+                    PlayerAnimationStyle.CLASSIC -> "原来的播放页"
+                    PlayerAnimationStyle.LIVELY -> "黑胶、律动声波与新进度条"
+                },
+                value = when (appearance.playerAnimation) {
+                    PlayerAnimationStyle.CLASSIC -> "经典"
+                    PlayerAnimationStyle.LIVELY -> "律动"
+                },
+                options = listOf(ChoiceOption("经典"), ChoiceOption("律动")),
+                selected = when (appearance.playerAnimation) {
+                    PlayerAnimationStyle.CLASSIC -> 0
+                    PlayerAnimationStyle.LIVELY -> 1
+                },
+                onSelect = {
+                    onPlayerAnimation(
+                        if (it == 0) PlayerAnimationStyle.CLASSIC
+                        else PlayerAnimationStyle.LIVELY
+                    )
+                },
             )
-            SeekBarStyleItem(
+            ChoiceItem(
                 index = 1,
                 count = 4,
-                style = appearance.seekBarStyle,
-                onStyle = onSeekBarStyle,
+                title = "进度条样式",
+                supporting = when (appearance.seekBarStyle) {
+                    SeekBarStyle.STANDARD -> "经典播放页的直线滑块"
+                    SeekBarStyle.WAVY -> "经典播放页的 M3 波浪进度条"
+                },
+                value = when (appearance.seekBarStyle) {
+                    SeekBarStyle.STANDARD -> "标准"
+                    SeekBarStyle.WAVY -> "波浪"
+                },
+                options = listOf(ChoiceOption("标准"), ChoiceOption("波浪")),
+                selected = when (appearance.seekBarStyle) {
+                    SeekBarStyle.STANDARD -> 0
+                    SeekBarStyle.WAVY -> 1
+                },
+                onSelect = {
+                    onSeekBarStyle(
+                        if (it == 0) SeekBarStyle.STANDARD else SeekBarStyle.WAVY
+                    )
+                },
             )
-            MotionItem(
+            ChoiceItem(
                 index = 2,
                 count = 4,
-                tier = appearance.motionTier,
-                onTier = onTier,
+                title = "动效",
+                supporting = when (appearance.motionTier) {
+                    MotionTier.IMMERSIVE -> "减少动效"
+                    MotionTier.STANDARD -> "默认动效"
+                    MotionTier.FULL -> "增强回弹与形变"
+                },
+                value = when (appearance.motionTier) {
+                    MotionTier.IMMERSIVE -> "沉浸"
+                    MotionTier.STANDARD -> "标准"
+                    MotionTier.FULL -> "灵动"
+                },
+                options = listOf(
+                    ChoiceOption("沉浸"),
+                    ChoiceOption("标准"),
+                    ChoiceOption("灵动"),
+                ),
+                selected = when (appearance.motionTier) {
+                    MotionTier.IMMERSIVE -> 0
+                    MotionTier.STANDARD -> 1
+                    MotionTier.FULL -> 2
+                },
+                onSelect = {
+                    onTier(
+                        when (it) {
+                            0 -> MotionTier.IMMERSIVE
+                            1 -> MotionTier.STANDARD
+                            else -> MotionTier.FULL
+                        }
+                    )
+                },
             )
             RadiusItem(
                 index = 3,
@@ -403,76 +473,6 @@ private fun itemColors(): ListItemColors {
     )
 }
 
-/**
- * 在线音质：显示当前档位，点整行开菜单。选中的档位拿不到时客户端会自动逐级回落。
- */
-@Composable
-private fun QualityItem(
-    index: Int,
-    count: Int,
-    quality: NeteaseQuality,
-    onPick: (NeteaseQuality) -> Unit,
-) {
-    val cs = MaterialTheme.colorScheme
-    var open by remember { mutableStateOf(false) }
-    Box(Modifier.fillMaxWidth()) {
-        SegmentedListItem(
-            onClick = { open = true },
-            shapes = itemShapes(index, count),
-            colors = itemColors(),
-            supportingContent = {
-                Text(
-                    "在线歌曲默认音质 · 不可用时自动下一档",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = cs.onSurfaceVariant,
-                )
-            },
-            trailingContent = {
-                Box {
-                    ValuePill(quality.label)
-                    DropdownMenuPopup(
-                        expanded = open,
-                        onDismissRequest = { open = false },
-                    ) {
-                        DropdownMenuGroup(
-                            shapes = MenuDefaults.groupShape(0, 1),
-                        ) {
-                            NeteaseQuality.entries.forEachIndexed { index, q ->
-                                DropdownMenuItem(
-                                    text = {
-                                        Column {
-                                            Text(q.label, style = MaterialTheme.typography.bodyLarge)
-                                            Text(
-                                                q.detail,
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = cs.onSurfaceVariant,
-                                            )
-                                        }
-                                    },
-                                    shape = MenuDefaults.itemShape(index, NeteaseQuality.entries.size).shape,
-                                    trailingContent = if (q == quality) {
-                                        { CheckIcon(color = cs.primary, size = 20.dp) }
-                                    } else null,
-                                    onClick = {
-                                        onPick(q)
-                                        open = false
-                                    },
-                                )
-                            }
-                        }
-                    }
-                }
-            },
-        ) {
-            Text(
-                "音质",
-                style = MaterialTheme.typography.bodyLarge,
-                color = cs.onSurface,
-            )
-        }
-    }
-}
-
 /** 一行开关。整行可点，Switch 只负责显示，语义由 SegmentedListItem 的 checked 状态承担。 */
 @Composable
 private fun SwitchItem(
@@ -496,7 +496,13 @@ private fun SwitchItem(
             )
         },
         trailingContent = {
-            Switch(checked = checked, onCheckedChange = null)
+            Switch(
+                checked = checked,
+                onCheckedChange = null,
+                thumbContent = if (checked) {
+                    { CheckIcon(color = MaterialTheme.colorScheme.onPrimary, size = 16.dp) }
+                } else null,
+            )
         },
     ) {
         Text(
@@ -504,72 +510,6 @@ private fun SwitchItem(
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurface,
         )
-    }
-}
-
-/**
- * 配色规范版本：一行里放当前值，点整行开菜单。
- *
- * 这是单选（2021 / 2025），用菜单而不是两行开关。M3 菜单是临时浮层；
- * 当前值保留在右侧的胶囊里，设置页不需要进去才知道选了什么。
- */
-@Composable
-private fun ColorVersionItem(
-    index: Int,
-    count: Int,
-    value: String,
-    onPick: (Boolean) -> Unit,
-) {
-    val cs = MaterialTheme.colorScheme
-    var open by remember { mutableStateOf(false) }
-    val options = listOf(false to "2021", true to "2025")
-    Box(Modifier.fillMaxWidth()) {
-        SegmentedListItem(
-            onClick = { open = true },
-            shapes = itemShapes(index, count),
-            colors = itemColors(),
-            supportingContent = {
-                Text(
-                    "Material 3 配色",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = cs.onSurfaceVariant,
-                )
-            },
-            trailingContent = {
-                Box {
-                    ValuePill(value)
-                    DropdownMenuPopup(
-                        expanded = open,
-                        onDismissRequest = { open = false },
-                    ) {
-                        DropdownMenuGroup(
-                            shapes = MenuDefaults.groupShape(0, 1),
-                        ) {
-                            options.forEachIndexed { index, (v, label) ->
-                                val chosen = (v && value == "2025") || (!v && value == "2021")
-                                DropdownMenuItem(
-                                    text = { Text(label) },
-                                    shape = MenuDefaults.itemShape(index, options.size).shape,
-                                    trailingContent = if (chosen) {
-                                        { CheckIcon(color = cs.primary, size = 20.dp) }
-                                    } else null,
-                                    onClick = {
-                                        onPick(v)
-                                        open = false
-                                    },
-                                )
-                            }
-                        }
-                    }
-                }
-            },
-        ) {
-            Text(
-                "配色规范",
-                style = MaterialTheme.typography.bodyLarge,
-                color = cs.onSurface,
-            )
-        }
     }
 }
 
@@ -595,162 +535,88 @@ private fun ValuePill(text: String) {
     }
 }
 
-/**
- * 播放页动画设计：经典（原来的简洁播放页）或律动（黑胶、声波和新进度条）。
- * 和动效风格一样，说明文字和分段按钮放在同一行的 supporting 区里，
- * 组内只有这一项，边角保持完整。
- */
-@Composable
-private fun AnimationDesignItem(
-    index: Int,
-    count: Int,
-    style: PlayerAnimationStyle,
-    onStyle: (PlayerAnimationStyle) -> Unit,
-) {
-    val cs = MaterialTheme.colorScheme
-    val hint = when (style) {
-        PlayerAnimationStyle.CLASSIC -> "原来的播放页"
-        PlayerAnimationStyle.LIVELY -> "黑胶、律动声波与新进度条"
-    }
-    SegmentedListItem(
-        shapes = itemShapes(index, count),
-        colors = itemColors(),
-        supportingContent = {
-            Column(Modifier.fillMaxWidth()) {
-                Text(
-                    hint,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = cs.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(Space.x3))
-                Md3eSegmentedRow(
-                    options = listOf("经典", "律动"),
-                    selectedIndex = when (style) {
-                        PlayerAnimationStyle.CLASSIC -> 0
-                        PlayerAnimationStyle.LIVELY -> 1
-                    },
-                    onSelect = { i ->
-                        onStyle(
-                            if (i == 0) PlayerAnimationStyle.CLASSIC
-                            else PlayerAnimationStyle.LIVELY
-                        )
-                    },
-                )
-            }
-        },
-    ) {
-        Text(
-            "动画设计",
-            style = MaterialTheme.typography.bodyLarge,
-            color = cs.onSurface,
-        )
-    }
-}
+private data class ChoiceOption(val label: String, val detail: String? = null)
 
 /**
- * 经典播放页的进度条样式：标准直线或 M3 波浪。
- * 律动设计固定使用自己的新进度条，不受这里影响。
+ * 设置页统一的选项行：左边标题和说明，右边一个 M3E 小胶囊显示当前值；
+ * 点开是官方 DropdownMenuPopup，列表里用对勾标出当前项。
+ * 配色规范、音质、动画设计、进度条样式、动效都走这一套，不再各画各的控件。
  */
 @Composable
-private fun SeekBarStyleItem(
+private fun ChoiceItem(
     index: Int,
     count: Int,
-    style: SeekBarStyle,
-    onStyle: (SeekBarStyle) -> Unit,
+    title: String,
+    supporting: String,
+    value: String,
+    options: List<ChoiceOption>,
+    selected: Int,
+    onSelect: (Int) -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
-    val hint = when (style) {
-        SeekBarStyle.STANDARD -> "经典播放页的直线滑块"
-        SeekBarStyle.WAVY -> "经典播放页的 M3 波浪进度条"
-    }
-    SegmentedListItem(
-        shapes = itemShapes(index, count),
-        colors = itemColors(),
-        supportingContent = {
-            Column(Modifier.fillMaxWidth()) {
+    var open by remember { mutableStateOf(false) }
+    Box(Modifier.fillMaxWidth()) {
+        SegmentedListItem(
+            onClick = { open = true },
+            shapes = itemShapes(index, count),
+            colors = itemColors(),
+            supportingContent = {
                 Text(
-                    hint,
+                    supporting,
                     style = MaterialTheme.typography.bodyMedium,
                     color = cs.onSurfaceVariant,
                 )
-                Spacer(Modifier.height(Space.x3))
-                Md3eSegmentedRow(
-                    options = listOf("标准", "波浪"),
-                    selectedIndex = when (style) {
-                        SeekBarStyle.STANDARD -> 0
-                        SeekBarStyle.WAVY -> 1
-                    },
-                    onSelect = { i ->
-                        onStyle(
-                            if (i == 0) SeekBarStyle.STANDARD
-                            else SeekBarStyle.WAVY
-                        )
-                    },
-                )
-            }
-        },
-    ) {
-        Text(
-            "进度条样式",
-            style = MaterialTheme.typography.bodyLarge,
-            color = cs.onSurface,
-        )
-    }
-}
-
-/**
- * 动效风格：不是开关，是三选一。说明文字和分段按钮一起放在这一行的 supporting 区，
- * 所以组里仍然只有一项，共享边角不会被打断。
- */
-@Composable
-private fun MotionItem(
-    index: Int,
-    count: Int,
-    tier: MotionTier,
-    onTier: (MotionTier) -> Unit,
-) {
-    val cs = MaterialTheme.colorScheme
-    val hint = when (tier) {
-        MotionTier.IMMERSIVE -> "减少动效"
-        MotionTier.STANDARD -> "默认动效"
-        MotionTier.FULL -> "增强回弹与形变"
-    }
-    SegmentedListItem(
-        shapes = itemShapes(index, count),
-        colors = itemColors(),
-        supportingContent = {
-            Column(Modifier.fillMaxWidth()) {
-                Text(
-                    hint,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = cs.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(Space.x3))
-                Md3eSegmentedRow(
-                    options = listOf("沉浸", "标准", "灵动"),
-                    selectedIndex = when (tier) {
-                        MotionTier.IMMERSIVE -> 0
-                        MotionTier.STANDARD -> 1
-                        MotionTier.FULL -> 2
-                    },
-                    onSelect = { i ->
-                        onTier(
-                            when (i) {
-                                0 -> MotionTier.IMMERSIVE
-                                1 -> MotionTier.STANDARD
-                                else -> MotionTier.FULL
+            },
+            trailingContent = {
+                Box {
+                    ValuePill(value)
+                    DropdownMenuPopup(
+                        expanded = open,
+                        onDismissRequest = { open = false },
+                    ) {
+                        DropdownMenuGroup(
+                            shapes = MenuDefaults.groupShape(0, 1),
+                        ) {
+                            options.forEachIndexed { i, option ->
+                                DropdownMenuItem(
+                                    text = {
+                                        if (option.detail == null) {
+                                            Text(option.label)
+                                        } else {
+                                            Column {
+                                                Text(
+                                                    option.label,
+                                                    style = MaterialTheme.typography.bodyLarge,
+                                                )
+                                                Text(
+                                                    option.detail,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = cs.onSurfaceVariant,
+                                                )
+                                            }
+                                        }
+                                    },
+                                    shape = MenuDefaults.itemShape(i, options.size).shape,
+                                    trailingContent = if (i == selected) {
+                                        { CheckIcon(color = cs.primary, size = 20.dp) }
+                                    } else null,
+                                    onClick = {
+                                        onSelect(i)
+                                        open = false
+                                    },
+                                )
                             }
-                        )
-                    },
-                )
-            }
-        },
-    ) {
-        Text(
-            "动效",
-            style = MaterialTheme.typography.bodyLarge,
-            color = cs.onSurface,
-        )
+                        }
+                    }
+                }
+            },
+        ) {
+            Text(
+                title,
+                style = MaterialTheme.typography.bodyLarge,
+                color = cs.onSurface,
+            )
+        }
     }
 }
 

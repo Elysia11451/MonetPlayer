@@ -56,8 +56,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -592,31 +590,6 @@ fun HomeView(
                     ) { t -> tabBody(t) }
                 }
                 }
-
-            // 底部淡出：列表在迷你条/导航条后面先渐进模糊，再被这里压向页面底色。
-            // 这是一层不接收点击的遮罩，真正的触控仍然落在列表和上面的浮层上。
-            val bottomFadeHeight = navInset + NavBarMetrics.margin + NavBarMetrics.height +
-                Space.x8 +
-                if (current != null) {
-                    MiniPlayerMetrics.height + MiniPlayerMetrics.bottomGap
-                } else {
-                    0.dp
-                }
-            Box(
-                Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .height(bottomFadeHeight)
-                    .background(
-                        Brush.verticalGradient(
-                            0f to Color.Transparent,
-                            0.45f to MaterialTheme.colorScheme.surfaceContainerLowest
-                                .copy(alpha = 0.45f),
-                            1f to MaterialTheme.colorScheme.surfaceContainerLowest
-                                .copy(alpha = 0.88f),
-                        )
-                    )
-            )
 
             // 迷你条独立于导航栏：它是覆盖层，悬浮在导航条上方。
             val miniVisible = current != null && !showPlayer

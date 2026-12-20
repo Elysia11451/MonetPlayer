@@ -38,6 +38,8 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
@@ -52,6 +54,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
@@ -226,54 +229,72 @@ fun PlaylistsScreen(
             )
         } else {
             Column(Modifier.fillMaxSize()) {
-                Row(
+                Column(
                     Modifier
                         .fillMaxWidth()
                         .padding(
                             start = Page.horizontal,
                             end = Page.horizontal,
-                            top = Page.top + Space.x3,
+                            top = Page.top,
                         ),
-                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    PageHeader(
-                        title = "歌单",
-                        subtitle = if (source == PlaylistSource.ONLINE) {
-                            "${onlinePlaylists.size} 个网易云歌单"
-                        } else {
-                            "${tracks.size} 首本地歌曲 · ${playlists.size} 个歌单"
-                        },
-                        modifier = Modifier.weight(1f),
-                    )
-                    Md3eIconButton(
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                "歌单",
+                                style = MaterialTheme.typography.headlineSmallEmphasized,
+                                color = cs.onSurface,
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                if (source == PlaylistSource.ONLINE) {
+                                    "${onlinePlaylists.size} 个网易云歌单"
+                                } else {
+                                    "${tracks.size} 首本地歌曲 · ${playlists.size} 个歌单"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = cs.onSurfaceVariant,
+                            )
+                        }
+                        Md3eIconButton(
+                            onClick = { creating = true },
+                            contentDescription = "新建歌单",
+                            variant = Md3eVariant.FILLED,
+                            size = 40.dp,
+                            icon = { color -> PlusIcon(color, size = 20.dp) },
+                        )
+                    }
+                    Spacer(Modifier.height(Space.x3))
+                    // 搜索区和首页共用同一个 M3E 搜索组件，不再是一颗孤零零的搜索图标。
+                    Md3eSearchEntry(
+                        text = "搜索歌曲、艺人或专辑",
                         onClick = onSearch,
-                        contentDescription = "搜索歌曲、艺人或专辑",
-                        variant = Md3eVariant.TONAL,
-                        size = 48.dp,
-                        icon = { color -> SearchIcon(color, Modifier.size(20.dp)) },
+                        modifier = Modifier.fillMaxWidth(),
                     )
-                    Spacer(Modifier.width(Space.x2))
-                    Md3eIconButton(
-                        onClick = { creating = true },
-                        contentDescription = "新建歌单",
-                        variant = Md3eVariant.FILLED,
-                        size = 48.dp,
-                        icon = { color -> PlusIcon(color, size = 20.dp) },
-                    )
+                    Spacer(Modifier.height(Space.x2))
+                    PrimaryTabRow(
+                        selectedTabIndex = if (source == PlaylistSource.ONLINE) 0 else 1,
+                        modifier = Modifier.fillMaxWidth(),
+                        containerColor = Color.Transparent,
+                        divider = {},
+                    ) {
+                        Tab(
+                            selected = source == PlaylistSource.ONLINE,
+                            onClick = { source = PlaylistSource.ONLINE },
+                            text = { Text("网易云") },
+                        )
+                        Tab(
+                            selected = source == PlaylistSource.LOCAL,
+                            onClick = { source = PlaylistSource.LOCAL },
+                            text = { Text("本地") },
+                        )
+                    }
                 }
 
-                Spacer(Modifier.height(Space.x4))
-
-                Md3eSegmentedRow(
-                    options = listOf("网易云", "本地"),
-                    selectedIndex = if (source == PlaylistSource.ONLINE) 0 else 1,
-                    onSelect = {
-                        source = if (it == 0) PlaylistSource.ONLINE else PlaylistSource.LOCAL
-                    },
-                    modifier = Modifier.padding(horizontal = Page.horizontal),
-                )
-
-                Spacer(Modifier.height(Space.x3))
+                Spacer(Modifier.height(Space.x1))
 
                 PlaylistGrid(
                     playlists = playlists,
@@ -357,19 +378,14 @@ private fun PlaylistGrid(
     loggedIn: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
-    val gridState = rememberLazyGridState()
-    val scrolled = rememberGridScrolled(gridState)
-    Box(modifier) {
-        LazyVerticalGrid(
-            columns = GridCells.Adaptive(minSize = 164.dp),
-            state = gridState,
-            modifier = Modifier
-                .fillMaxSize()
-                .scrollEdgeBlur(top = scrolled, bottom = true),
+    LazyVerticalGrid(
+            columns = GridCells.Adaptive(minSize = 148.dp),
+            state = rememberLazyGridState(),
+            modifier = modifier.fillMaxSize(),
             contentPadding = PaddingValues(
                 start = Page.horizontal,
                 end = Page.horizontal,
-                top = Space.x2,
+                top = Space.x1,
                 bottom = maxOf(Space.x8 * 3, LocalHomeBottomPadding.current + Space.x4),
             ),
             horizontalArrangement = Arrangement.spacedBy(Space.x3),
@@ -381,7 +397,7 @@ private fun PlaylistGrid(
                     span = { GridItemSpan(maxLineSpan) },
                     contentType = "section",
                 ) {
-                    Md3eSectionLabel("我的网易云歌单")
+                    GridSectionTitle("我的网易云歌单")
                 }
                 items(
                     onlinePlaylists,
@@ -391,6 +407,7 @@ private fun PlaylistGrid(
                     NeteasePlaylistCard(
                         playlist = playlist,
                         onClick = { onOpenOnline(playlist) },
+                        modifier = Modifier.animateItem(),
                     )
                 }
             } else if (!showLocal) {
@@ -412,7 +429,7 @@ private fun PlaylistGrid(
                     span = { GridItemSpan(maxLineSpan) },
                     contentType = "section",
                 ) {
-                    Md3eSectionLabel("本地歌单")
+                    GridSectionTitle("本地歌单")
                 }
                 items(
                     playlists,
@@ -425,18 +442,21 @@ private fun PlaylistGrid(
                         count = playlist.ids.count { it in tracksById },
                         covers = covers,
                         onClick = { onOpen(playlist.id) },
+                        modifier = Modifier.animateItem(),
                     )
                 }
             }
         }
-        // 列表开始滚动时，在分段栏下方淡入一层阴影，并让列表上缘一起变糊。
-        TopEdgeScrim(
-            visible = scrolled,
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .height(Space.x6),
-        )
-    }
+}
+
+@Composable
+private fun GridSectionTitle(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(top = Space.x2, bottom = Space.x1),
+    )
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalFoundationApi::class)
@@ -446,6 +466,7 @@ private fun PlaylistCard(
     count: Int,
     covers: List<Track>,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val cs = MaterialTheme.colorScheme
     val ms = LocalM3Motion.current
@@ -464,7 +485,7 @@ private fun PlaylistCard(
         label = "local-playlist-press",
     )
     Column(
-        Modifier
+        modifier
             .fillMaxWidth()
             .graphicsLayer {
                 scaleX = scale
@@ -489,37 +510,18 @@ private fun PlaylistCard(
         Spacer(Modifier.height(Space.x2))
         Text(
             name,
-            style = MaterialTheme.typography.titleMediumEmphasized,
+            style = MaterialTheme.typography.titleSmall,
             color = cs.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = Space.x1),
         )
-        Spacer(Modifier.size(Space.x1))
-        if (tier == MotionTier.IMMERSIVE) {
-            Text(
-                "$count 首",
-                style = MaterialTheme.typography.bodySmall
-                    .copy(fontFeatureSettings = "tnum"),
-                color = cs.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = Space.x1),
-            )
-        } else {
-            Box(
-                Modifier
-                    .padding(horizontal = Space.x1)
-                    .clip(capsuleShape())
-                    .background(cs.tertiaryContainer)
-                    .padding(horizontal = Space.x2, vertical = 2.dp),
-            ) {
-                Text(
-                    "$count 首",
-                    style = MaterialTheme.typography.labelSmallEmphasized
-                        .copy(fontFeatureSettings = "tnum"),
-                    color = cs.onTertiaryContainer,
-                )
-            }
-        }
+        Spacer(Modifier.height(2.dp))
+        Text(
+            "$count 首",
+            style = MaterialTheme.typography.bodySmall
+                .copy(fontFeatureSettings = "tnum"),
+            color = cs.onSurfaceVariant,
+        )
     }
 }
 

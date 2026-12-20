@@ -44,8 +44,10 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -53,6 +55,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.material3.ripple
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -75,11 +78,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import dev.chrisbanes.haze.HazeInput
-import dev.chrisbanes.haze.hazeSource
-import dev.chrisbanes.haze.rememberHazeState
-import dev.chrisbanes.haze.blur.HazeBlurStyle
-import dev.chrisbanes.haze.blur.hazeBlur
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -107,8 +105,6 @@ class NeteaseHomeState {
     var refresh by mutableIntStateOf(0)
     /** 上次已经加载到第几次刷新；refresh 只有多出这一格时才强制清缓存。 */
     var loadedRefresh by mutableIntStateOf(0)
-    /** 错峰入场的进度（灵动/标准档用）。 */
-    var revealed by mutableIntStateOf(0)
     /** 滚动位置也留在外面，回来时还停在原来的位置。 */
     val gridState = LazyListState(0, 0)
 }
@@ -125,7 +121,7 @@ private const val PLAYLIST_LIMIT = 12
  * 三档动效不是只换弹簧：灵动档用大标题折叠 + 错峰入场 + 按压形变；
  * 标准档保留折叠但缩短节奏、不做按压 bounce；沉静档换成小顶栏、静态列表。
  */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun NeteaseHomeScreen(
     currentId: Long?,
@@ -149,7 +145,6 @@ fun NeteaseHomeScreen(
         }
         state.loading = true
         state.error = null
-        val previousSongs = state.songs
         val (songs, recs) = withContext(Dispatchers.IO) {
             // 两个接口并行，首页等待时间砍半
             coroutineScope {
@@ -167,34 +162,11 @@ fun NeteaseHomeScreen(
         // 刷新失败时保留上一次的推荐：不能因为一次网络抖动就把整页刷成「暂时没有推荐」。
         state.songs = songs.ifEmpty { state.songs }
         state.recs = recs.ifEmpty { state.recs }
-        // 同一天的每日推荐刷新前后可能完全一样；这时如果不把 revealed 补满，
-        // 灵动档里所有歌曲行都会停在 alpha=0，看起来像被刷没了。
-        if (state.songs == previousSongs) {
-            state.revealed = state.songs.size
-        } else {
-            state.revealed = 0
-        }
         state.loadedKey = uidKey
         state.loadedRefresh = state.refresh
         state.loading = false
         if (state.songs.isEmpty() && state.recs.isEmpty()) {
             state.error = "推荐加载失败，请检查网络后重试"
-        }
-    }
-
-    // 错峰入场只在灵动档做；标准/沉浸档列表直接显示，避免滚动时还在跑逐项动画。
-    LaunchedEffect(state.songs, state.loadedKey, tier) {
-        if (state.songs.isEmpty()) return@LaunchedEffect
-        if (tier != MotionTier.FULL) {
-            state.revealed = state.songs.size
-            return@LaunchedEffect
-        }
-        if (state.revealed >= state.songs.size) return@LaunchedEffect
-        state.revealed = 0
-        val step = if (tier == MotionTier.FULL) 34L else 16L
-        for (i in state.songs.indices) {
-            delay(step)
-            state.revealed = i + 1
         }
     }
 
@@ -226,77 +198,6 @@ fun NeteaseHomeScreen(
                     // 一整圈用官方空间弹簧，转到位会有轻微回弹
                     rotation.animateTo(rotation.value + 360f, ms.defaultSpatialSpec())
                 }
-            }
-        }
-    }
-
-    val scrolled = rememberListScrolled(state.gridState)
-    val hazeState = rememberHazeState()
-    // Haze 2.3.0（Apache-2.0）：顶栏真正把下方列表糊掉，而不是只叠一层半透明色。
-    // 低版本 Android 自动退回半透明遮罩。
-    val hazeStyle = remember(cs.surfaceContainerLowest) {
-        HazeBlurStyle {
-            blurRadius(18.dp)
-            backgroundColor(cs.surfaceContainerLowest.copy(alpha = 0.55f))
-        }
-    }
-    val actions: @Composable () -> Unit = {
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .hazeBlur(
-                    input = HazeInput.Sources(hazeState),
-                    style = hazeStyle,
-                )
-        ) {
-            // 顶栏自己带一层会随滚动淡入的底：列表从下面经过时不再透出来。
-            TopEdgeScrim(visible = scrolled, modifier = Modifier.matchParentSize())
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = Page.horizontal, vertical = Space.x1),
-                horizontalArrangement = Arrangement.spacedBy(Space.x2),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-            // 保留 0.8.7 的「整条搜索框 + 刷新」布局，但去掉悬浮玻璃层：
-            // 只用一个 surfaceContainerHigh 胶囊，和页面底干净地分层。
-            Row(
-                Modifier
-                    .weight(1f)
-                    .height(56.dp)
-                    .clip(capsuleShape())
-                    .background(cs.surfaceContainerHigh)
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = ripple(),
-                        onClick = onSearch,
-                    )
-                    .padding(horizontal = Space.x4),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                SearchIcon(cs.onSurfaceVariant, Modifier.size(22.dp))
-                Spacer(Modifier.width(Space.x3))
-                Text(
-                    "搜索歌曲、歌手或歌单",
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = cs.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            Md3eIconButton(
-                onClick = refresh,
-                contentDescription = "刷新推荐",
-                variant = if (tier == MotionTier.IMMERSIVE) Md3eVariant.TONAL
-                else Md3eVariant.FILLED,
-                size = 56.dp,
-                enabled = !state.loading,
-                icon = { c ->
-                    Box(Modifier.graphicsLayer { rotationZ = rotation.value }) {
-                        RefreshIcon(c, size = 22.dp)
-                    }
-                },
-            )
             }
         }
     }
@@ -334,16 +235,20 @@ fun NeteaseHomeScreen(
                 tier = tier,
             )
         } else {
-            Scaffold(
-                modifier = Modifier.fillMaxSize(),
-                containerColor = Color.Transparent,
-                contentWindowInsets = WindowInsets(0, 0, 0, 0),
-                topBar = {
-                    actions()
-                },
-            ) { inner ->
-                val topPad = inner.calculateTopPadding() + Space.x2
-                Box(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize()) {
+                // 顶栏是实色的普通布局块，列表在它下面滚动、不会钻到顶栏底下，
+                // 不再叠模糊、渐隐遮罩或玻璃层。
+                HomeSearchHeader(
+                    loading = state.loading,
+                    rotation = rotation.value,
+                    onSearch = onSearch,
+                    onRefresh = refresh,
+                )
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                ) {
                     when {
                         state.loading && state.songs.isEmpty() && state.recs.isEmpty() -> Box(
                             Modifier.fillMaxSize(),
@@ -394,22 +299,27 @@ fun NeteaseHomeScreen(
                             // 普通 LazyColumn + 每行歌单卡片更轻，长列表滚动更稳。
                             val recColumns = ((maxWidth - Page.horizontal * 2 + Space.x3) /
                                 (156.dp + Space.x3)).toInt().coerceAtLeast(1)
+                            // M3E 下拉刷新：在推荐内容上直接下拉，顶部出现官方刷新指示器；
+                            // 顶栏的刷新按钮保留，两种方式都能刷新。
+                            PullToRefreshBox(
+                                isRefreshing = state.loading &&
+                                    (state.songs.isNotEmpty() || state.recs.isNotEmpty()),
+                                onRefresh = refresh,
+                                modifier = Modifier.fillMaxSize(),
+                            ) {
                             LazyColumn(
                                 state = state.gridState,
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .hazeSource(hazeState)
-                                    .scrollEdgeBlur(top = scrolled, bottom = true),
+                                modifier = Modifier.fillMaxSize(),
                                 contentPadding = PaddingValues(
                                     start = Page.horizontal,
                                     end = Page.horizontal,
-                                    top = topPad,
+                                    top = Space.x2,
                                     bottom = maxOf(
                                         Space.x8 * 3,
                                         LocalHomeBottomPadding.current + Space.x4,
                                     ),
                                 ),
-                                verticalArrangement = Arrangement.spacedBy(Space.x2),
+                                verticalArrangement = Arrangement.spacedBy(Space.x1),
                             ) {
                                 if (state.songs.isNotEmpty()) {
                                     item(key = "daily-head", contentType = "daily-head") {
@@ -423,24 +333,11 @@ fun NeteaseHomeScreen(
                                         key = { _, t -> "song-${t.id}" },
                                         contentType = { _, _ -> "song" },
                                     ) { index, track ->
-                                        val rowModifier = if (tier == MotionTier.FULL) {
-                                            val p by animateFloatAsState(
-                                                targetValue = if (index < state.revealed) 1f else 0f,
-                                                animationSpec = ms.defaultSpatialSpec(),
-                                                label = "song-reveal-$index",
-                                            )
-                                            val slidePx = with(LocalDensity.current) { 26.dp.toPx() }
-                                            Modifier.graphicsLayer {
-                                                alpha = p.coerceIn(0f, 1f)
-                                                translationY = (1f - p) * slidePx
-                                            }
-                                        } else Modifier
-                                        TrackRow(
+                                        HomeSongRow(
                                             track = track,
                                             playing = track.id == currentId,
                                             onClick = { onPlay(state.songs, index) },
-                                            elevation = tier != MotionTier.IMMERSIVE,
-                                            modifier = rowModifier,
+                                            modifier = Modifier.animateItem(),
                                         )
                                     }
                                 }
@@ -450,7 +347,6 @@ fun NeteaseHomeScreen(
                                         Spacer(Modifier.height(Space.x3))
                                         HomeSectionHeader(
                                             title = "推荐歌单",
-                                            subtitle = "按你的口味挑选",
                                         )
                                     }
                                     items(
@@ -478,6 +374,7 @@ fun NeteaseHomeScreen(
                                 }
                             }
                         }
+                        }
                     }
                 }
             }
@@ -486,11 +383,51 @@ fun NeteaseHomeScreen(
 }
 
 /**
- * 首页的强调时刻：把「每日推荐」从一行标题升级成一张容器卡片。
- * 一块 surfaceContainerHigh 承载标题，主操作只留右侧一颗 Filled Play；
- * 列表里的每一行于是退到次级，不需要再靠颜色抢注意力。
+ * 首页顶栏：一条搜索入口 + 一颗刷新按钮，下面是页面本身的内容。
+ * 顶栏是布局里的普通一行，不覆盖列表、不做模糊。
  */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun HomeSearchHeader(
+    loading: Boolean,
+    rotation: Float,
+    onSearch: () -> Unit,
+    onRefresh: () -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(
+                start = Page.horizontal,
+                end = Page.horizontal,
+                top = Space.x2,
+                bottom = Space.x2,
+            ),
+        horizontalArrangement = Arrangement.spacedBy(Space.x2),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Md3eSearchEntry(
+            text = "搜索歌曲、歌手或歌单",
+            onClick = onSearch,
+            modifier = Modifier.weight(1f),
+        )
+        Md3eIconButton(
+            onClick = onRefresh,
+            contentDescription = "刷新推荐",
+            size = 48.dp,
+            enabled = !loading,
+            icon = { c ->
+                Box(Modifier.graphicsLayer { rotationZ = rotation }) {
+                    RefreshIcon(c, size = 22.dp)
+                }
+            },
+        )
+    }
+}
+
+/**
+ * 每日推荐：只留标题、数量和一颗播放按钮，不再套大卡片。
+ * 歌曲列表紧接在下面，听歌才是这一页的主体。
+ */
 @Composable
 private fun DailyHero(
     count: Int,
@@ -500,32 +437,16 @@ private fun DailyHero(
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(top = Space.x3, bottom = Space.x2)
-            .clip(smoothShape(Corner.xl))
-            .background(cs.surfaceContainerHigh)
-            .padding(Space.x5),
+            .padding(top = Space.x4, bottom = Space.x2),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Box(
-                Modifier
-                    .clip(capsuleShape())
-                    .background(cs.primaryContainer)
-                    .padding(horizontal = Space.x2, vertical = 2.dp),
-            ) {
-                Text(
-                    "为你挑选",
-                    style = MaterialTheme.typography.labelSmallEmphasized,
-                    color = cs.onPrimaryContainer,
-                )
-            }
-            Spacer(Modifier.height(Space.x2))
             Text(
                 "每日推荐",
-                style = MaterialTheme.typography.headlineLargeEmphasized,
+                style = MaterialTheme.typography.headlineSmallEmphasized,
                 color = cs.onSurface,
             )
-            Spacer(Modifier.height(Space.x1))
+            Spacer(Modifier.height(2.dp))
             Text(
                 "$count 首 · 按口味更新",
                 style = MaterialTheme.typography.bodyMedium
@@ -538,51 +459,77 @@ private fun DailyHero(
             onClick = onPlay,
             contentDescription = "播放全部每日推荐",
             variant = Md3eVariant.FILLED,
-            size = 64.dp,
-            icon = { c -> PlayIcon(color = c, size = 28.dp) },
+            size = 48.dp,
+            icon = { c -> PlayIcon(color = c, size = 22.dp) },
         )
     }
 }
 
 @Composable
-private fun HomeSectionHeader(
-    title: String,
-    subtitle: String? = null,
-    actionText: String? = null,
-    onAction: (() -> Unit)? = null,
+private fun HomeSectionHeader(title: String) {
+    Text(
+        text = title,
+        style = MaterialTheme.typography.titleMediumEmphasized,
+        color = MaterialTheme.colorScheme.onSurface,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = Space.x5, bottom = Space.x2),
+    )
+}
+
+/**
+ * 首页歌曲行：平铺在页面底上，封面和文字就是视觉焦点。
+ * 没有卡片底、没有彩色时长胶囊；正在播放时只把标题换成主色并显示小音柱。
+ */
+@Composable
+private fun HomeSongRow(
+    track: Track,
+    playing: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val cs = MaterialTheme.colorScheme
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(top = Space.x4, bottom = Space.x2),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
+    // 官方 M3E ListItem：自带按压反馈与形状变化，列表滚动时只更新可见项。
+    ListItem(
+        onClick = onClick,
+        modifier = modifier.fillMaxWidth(),
+        leadingContent = { TrackCover(track = track, size = 48.dp) },
+        supportingContent = {
             Text(
-                title,
-                style = MaterialTheme.typography.headlineSmallEmphasized,
-                color = cs.onSurface,
+                track.artist,
+                style = MaterialTheme.typography.bodySmall,
+                color = cs.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
-            if (subtitle != null) {
-                Spacer(Modifier.height(2.dp))
+        },
+        trailingContent = {
+            if (playing) {
+                PlayingBars(color = cs.primary)
+            } else {
                 Text(
-                    subtitle,
-                    style = MaterialTheme.typography.bodyMedium,
+                    durationLabel(track.durationMs),
+                    style = MaterialTheme.typography.labelMedium
+                        .copy(fontFeatureSettings = "tnum"),
                     color = cs.onSurfaceVariant,
                 )
             }
-        }
-        if (actionText != null && onAction != null) {
-            Md3eButton(
-                text = actionText,
-                onClick = onAction,
-                variant = Md3eVariant.TONAL,
-                size = Md3eSize.XS,
-                icon = { c, _ -> PlayIcon(c, size = 16.dp) },
-            )
-        }
+        },
+    ) {
+        Text(
+            track.title,
+            style = if (playing) MaterialTheme.typography.bodyLargeEmphasized
+            else MaterialTheme.typography.bodyLarge,
+            color = if (playing) cs.primary else cs.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
+}
+
+private fun durationLabel(ms: Long): String {
+    val total = (ms / 1000).coerceAtLeast(0)
+    return "${total / 60}:${(total % 60).toString().padStart(2, '0')}"
 }
 
 @Composable
@@ -601,8 +548,8 @@ fun NeteasePlaylistCard(
     val scale by animateFloatAsState(
         targetValue = when {
             !pressed || tier == MotionTier.IMMERSIVE -> 1f
-            tier == MotionTier.FULL -> 0.955f
-            else -> 0.975f
+            tier == MotionTier.FULL -> 0.97f
+            else -> 0.985f
         },
         animationSpec = ms.fastSpatialSpec(),
         label = "playlist-press",
@@ -632,58 +579,22 @@ fun NeteasePlaylistCard(
                 contentDescription = playlist.name,
                 modifier = Modifier.fillMaxSize(),
             )
-            Box(
-                Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(Space.x2)
-                    .size(32.dp)
-                    .clip(CircleShape)
-                    .background(
-                        if (playlist.specialType == 5 || playlist.name.contains("我喜欢的音乐"))
-                            cs.error else cs.primary
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (playlist.specialType == 5 || playlist.name.contains("我喜欢的音乐")) {
-                    FavoriteIcon(true, color = cs.onError, size = 16.dp)
-                } else {
-                    PlayIcon(cs.onPrimary, size = 16.dp)
-                }
-            }
         }
         Spacer(Modifier.height(Space.x2))
         Text(
             playlist.name,
-            style = MaterialTheme.typography.titleMediumEmphasized,
+            style = MaterialTheme.typography.titleSmall,
             color = cs.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = Space.x1),
         )
         Spacer(Modifier.height(2.dp))
-        if (tier == MotionTier.IMMERSIVE) {
-            Text(
-                "${playlist.trackCount} 首",
-                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                color = cs.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = Space.x1),
-            )
-        } else {
-            Box(
-                Modifier
-                    .padding(horizontal = Space.x1)
-                    .clip(CircleShape)
-                    .background(cs.tertiaryContainer)
-                    .padding(horizontal = Space.x2, vertical = 2.dp),
-            ) {
-                Text(
-                    "${playlist.trackCount} 首",
-                    style = MaterialTheme.typography.labelSmallEmphasized
-                        .copy(fontFeatureSettings = "tnum"),
-                    color = cs.onTertiaryContainer,
-                )
-            }
-        }
+        Text(
+            "${playlist.trackCount} 首",
+            style = MaterialTheme.typography.bodySmall
+                .copy(fontFeatureSettings = "tnum"),
+            color = cs.onSurfaceVariant,
+        )
     }
 }
 
@@ -702,7 +613,6 @@ fun NeteasePlaylistDetailScreen(
     var error by remember(playlist.id) { mutableStateOf<String?>(null) }
     var reload by remember { mutableIntStateOf(0) }
     val listState = rememberLazyListState()
-    val scrolled = rememberListScrolled(listState)
 
     LaunchedEffect(playlist.id, reload) {
         loading = tracks.isEmpty()
@@ -790,9 +700,7 @@ fun NeteasePlaylistDetailScreen(
             else -> Box(Modifier.fillMaxSize()) {
                 LazyColumn(
                     state = listState,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .scrollEdgeBlur(top = scrolled, bottom = true),
+                    modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(
                         start = Page.horizontal,
                         end = Page.horizontal,
@@ -814,12 +722,6 @@ fun NeteasePlaylistDetailScreen(
                         )
                     }
                 }
-                TopEdgeScrim(
-                    visible = scrolled,
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .height(Space.x6),
-                )
             }
         }
     }
