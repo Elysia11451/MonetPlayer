@@ -71,6 +71,14 @@ object TrackCovers {
         largeMissing.clear()
     }
 
+    /** 设置页清理缓存后，内存里的封面也一起丢掉，避免旧占位继续显示。 */
+    fun clearAll() {
+        cache.evictAll()
+        large.evictAll()
+        missing.clear()
+        largeMissing.clear()
+    }
+
     fun forget(id: Long) {
         missing.remove(id)
         largeMissing.remove(id)

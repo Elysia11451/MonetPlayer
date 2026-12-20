@@ -25,6 +25,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -69,6 +72,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
@@ -76,6 +80,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
@@ -177,7 +184,9 @@ fun NeteaseHomeScreen(
         withContext(Dispatchers.IO) {
             RemoteImages.prefetch(context, urls)
             coroutineScope {
-                state.songs.take(8).map { t ->
+                // 20 首一起在后台预热（TrackCovers 内部限 4 路并发），
+                // 滚动时命中内存缓存，不再一边滑一边解码封面。
+                state.songs.map { t ->
                     async { runCatching { TrackCovers.load(context, t) } }
                 }.awaitAll()
             }
@@ -235,20 +244,23 @@ fun NeteaseHomeScreen(
                 tier = tier,
             )
         } else {
-            Column(Modifier.fillMaxSize()) {
-                // 顶栏是实色的普通布局块，列表在它下面滚动、不会钻到顶栏底下，
-                // 不再叠模糊、渐隐遮罩或玻璃层。
-                HomeSearchHeader(
-                    loading = state.loading,
-                    rotation = rotation.value,
-                    onSearch = onSearch,
-                    onRefresh = refresh,
-                )
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                ) {
+            val headerState = rememberListHeaderState(state.gridState)
+            val hideHeader by animateFloatAsState(
+                targetValue = if (headerState.hidden) 1f else 0f,
+                animationSpec = ms.defaultSpatialSpec(),
+                label = "home-header-hide",
+            )
+            val headerHeight = 72.dp
+            val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+            val headerTotal = headerHeight + statusTop
+            val density = LocalDensity.current
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .clipToBounds()
+                    .nestedScroll(headerState.connection)
+            ) {
+                Box(Modifier.fillMaxSize()) {
                     when {
                         state.loading && state.songs.isEmpty() && state.recs.isEmpty() -> Box(
                             Modifier.fillMaxSize(),
@@ -309,11 +321,12 @@ fun NeteaseHomeScreen(
                             ) {
                             LazyColumn(
                                 state = state.gridState,
-                                modifier = Modifier.fillMaxSize(),
+                                modifier = Modifier
+                                    .fillMaxSize(),
                                 contentPadding = PaddingValues(
                                     start = Page.horizontal,
                                     end = Page.horizontal,
-                                    top = Space.x2,
+                                    top = headerTotal + Space.x2,
                                     bottom = maxOf(
                                         Space.x8 * 3,
                                         LocalHomeBottomPadding.current + Space.x4,
@@ -326,6 +339,7 @@ fun NeteaseHomeScreen(
                                         DailyHero(
                                             count = state.songs.size,
                                             onPlay = { onPlay(state.songs, 0) },
+                                            tier = tier,
                                         )
                                     }
                                     lazyItemsIndexed(
@@ -337,7 +351,6 @@ fun NeteaseHomeScreen(
                                             track = track,
                                             playing = track.id == currentId,
                                             onClick = { onPlay(state.songs, index) },
-                                            modifier = Modifier.animateItem(),
                                         )
                                     }
                                 }
@@ -347,6 +360,8 @@ fun NeteaseHomeScreen(
                                         Spacer(Modifier.height(Space.x3))
                                         HomeSectionHeader(
                                             title = "推荐歌单",
+                                            subtitle = "按你的口味挑选",
+                                            expressive = tier != MotionTier.IMMERSIVE,
                                         )
                                     }
                                     items(
@@ -377,14 +392,34 @@ fun NeteaseHomeScreen(
                         }
                     }
                 }
+                // 悬浮顶栏：列表从它下面滑过，滚动时整条顶栏向下收起、页面占满全屏。
+                Box(
+                    Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .graphicsLayer {
+                            val px = with(density) { headerTotal.toPx() }
+                            translationY = -hideHeader * px
+                            alpha = 1f - hideHeader
+                        }
+                        .padding(top = statusTop)
+                ) {
+                    HomeSearchHeader(
+                        loading = state.loading,
+                        rotation = rotation.value,
+                        onSearch = onSearch,
+                        onRefresh = refresh,
+                        tier = tier,
+                    )
+                }
             }
         }
     }
 }
 
 /**
- * 首页顶栏：一条搜索入口 + 一颗刷新按钮，下面是页面本身的内容。
- * 顶栏是布局里的普通一行，不覆盖列表、不做模糊。
+ * 首页悬浮顶栏。标准/灵动档用 M3E 原来的 56dp 胶囊搜索 + Filled 刷新键，
+ * 沉浸档才用更安静的搜索入口；两种都悬浮在列表上方，滚动时收起。
  */
 @Composable
 private fun HomeSearchHeader(
@@ -392,7 +427,12 @@ private fun HomeSearchHeader(
     rotation: Float,
     onSearch: () -> Unit,
     onRefresh: () -> Unit,
+    tier: MotionTier = MotionTier.FULL,
 ) {
+    val cs = MaterialTheme.colorScheme
+    val expressive = tier != MotionTier.IMMERSIVE
+    val searchRadius = LocalCardRadius.current
+    val searchShape = remember(searchRadius) { smoothShape(searchRadius) }
     Row(
         Modifier
             .fillMaxWidth()
@@ -405,22 +445,75 @@ private fun HomeSearchHeader(
         horizontalArrangement = Arrangement.spacedBy(Space.x2),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Md3eSearchEntry(
-            text = "搜索歌曲、歌手或歌单",
-            onClick = onSearch,
-            modifier = Modifier.weight(1f),
-        )
-        Md3eIconButton(
-            onClick = onRefresh,
-            contentDescription = "刷新推荐",
-            size = 48.dp,
-            enabled = !loading,
-            icon = { c ->
-                Box(Modifier.graphicsLayer { rotationZ = rotation }) {
-                    RefreshIcon(c, size = 22.dp)
+        if (expressive) {
+            Row(
+                Modifier
+                    .weight(1f)
+                    .height(56.dp)
+                    // 它自己带着一圈阴影浮在列表上（没有通栏底板），
+                    // 滑动时随顶栏一起收起。
+                    .floatingSurface(searchShape, cs.surfaceContainerHigh, elevation = 6.dp)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = ripple(),
+                        onClick = onSearch,
+                    )
+                    .padding(horizontal = Space.x4),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                SearchIcon(cs.onSurfaceVariant, Modifier.size(22.dp))
+                Spacer(Modifier.width(Space.x3))
+                Text(
+                    "搜索歌曲、歌手或歌单",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = cs.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            // 刷新键是一颗独立悬浮的实色圆键，和搜索胶囊之间留出空隙，
+            // 不再和它共享一块底板。
+            Box(
+                Modifier
+                    .size(56.dp)
+                    .floatingSurface(CircleShape, cs.surfaceContainerHigh, elevation = 6.dp)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = ripple(),
+                        enabled = !loading,
+                        role = Role.Button,
+                        onClick = onRefresh,
+                    )
+                    .semantics { contentDescription = "刷新推荐" },
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    Modifier.graphicsLayer {
+                        rotationZ = rotation
+                        alpha = if (loading) 0.38f else 1f
+                    }
+                ) {
+                    RefreshIcon(cs.onSurfaceVariant, size = 22.dp)
                 }
-            },
-        )
+            }
+        } else {
+            Md3eSearchEntry(
+                text = "搜索歌曲、歌手或歌单",
+                onClick = onSearch,
+                modifier = Modifier.weight(1f),
+            )
+            Md3eIconButton(
+                onClick = onRefresh,
+                contentDescription = "刷新推荐",
+                size = 48.dp,
+                enabled = !loading,
+                icon = { c ->
+                    Box(Modifier.graphicsLayer { rotationZ = rotation }) {
+                        RefreshIcon(c, size = 22.dp)
+                    }
+                }
+            )
+        }
     }
 }
 
@@ -432,8 +525,57 @@ private fun HomeSearchHeader(
 private fun DailyHero(
     count: Int,
     onPlay: () -> Unit,
+    tier: MotionTier = MotionTier.FULL,
 ) {
     val cs = MaterialTheme.colorScheme
+    if (tier != MotionTier.IMMERSIVE) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(top = Space.x3, bottom = Space.x2)
+                .clip(smoothShape(Corner.xl))
+                .background(cs.surfaceContainerHigh)
+                .padding(Space.x5),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Box(
+                    Modifier
+                        .clip(capsuleShape())
+                        .background(cs.primaryContainer)
+                        .padding(horizontal = Space.x2, vertical = 2.dp),
+                ) {
+                    Text(
+                        "为你挑选",
+                        style = MaterialTheme.typography.labelSmallEmphasized,
+                        color = cs.onPrimaryContainer,
+                    )
+                }
+                Spacer(Modifier.height(Space.x2))
+                Text(
+                    "每日推荐",
+                    style = MaterialTheme.typography.headlineLargeEmphasized,
+                    color = cs.onSurface,
+                )
+                Spacer(Modifier.height(Space.x1))
+                Text(
+                    "$count 首 · 按口味更新",
+                    style = MaterialTheme.typography.bodyMedium
+                        .copy(fontFeatureSettings = "tnum"),
+                    color = cs.onSurfaceVariant,
+                )
+            }
+            Spacer(Modifier.width(Space.x4))
+            Md3eIconButton(
+                onClick = onPlay,
+                contentDescription = "播放全部每日推荐",
+                variant = Md3eVariant.FILLED,
+                size = 64.dp,
+                icon = { c -> PlayIcon(color = c, size = 28.dp) },
+            )
+        }
+        return
+    }
     Row(
         Modifier
             .fillMaxWidth()
@@ -466,15 +608,41 @@ private fun DailyHero(
 }
 
 @Composable
-private fun HomeSectionHeader(title: String) {
-    Text(
-        text = title,
-        style = MaterialTheme.typography.titleMediumEmphasized,
-        color = MaterialTheme.colorScheme.onSurface,
-        modifier = Modifier
+private fun HomeSectionHeader(
+    title: String,
+    subtitle: String? = null,
+    expressive: Boolean = true,
+) {
+    if (!expressive) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMediumEmphasized,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = Space.x5, bottom = Space.x2),
+        )
+        return
+    }
+    Column(
+        Modifier
             .fillMaxWidth()
             .padding(top = Space.x5, bottom = Space.x2),
-    )
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.headlineSmallEmphasized,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        if (subtitle != null) {
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
 }
 
 /**
@@ -583,18 +751,38 @@ fun NeteasePlaylistCard(
         Spacer(Modifier.height(Space.x2))
         Text(
             playlist.name,
-            style = MaterialTheme.typography.titleSmall,
+            style = if (tier == MotionTier.IMMERSIVE) {
+                MaterialTheme.typography.titleSmall
+            } else {
+                MaterialTheme.typography.titleMediumEmphasized
+            },
             color = cs.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
         Spacer(Modifier.height(2.dp))
-        Text(
-            "${playlist.trackCount} 首",
-            style = MaterialTheme.typography.bodySmall
-                .copy(fontFeatureSettings = "tnum"),
-            color = cs.onSurfaceVariant,
-        )
+        if (tier == MotionTier.IMMERSIVE) {
+            Text(
+                "${playlist.trackCount} 首",
+                style = MaterialTheme.typography.bodySmall
+                    .copy(fontFeatureSettings = "tnum"),
+                color = cs.onSurfaceVariant,
+            )
+        } else {
+            Box(
+                Modifier
+                    .clip(CircleShape)
+                    .background(cs.tertiaryContainer)
+                    .padding(horizontal = Space.x2, vertical = 2.dp),
+            ) {
+                Text(
+                    "${playlist.trackCount} 首",
+                    style = MaterialTheme.typography.labelSmallEmphasized
+                        .copy(fontFeatureSettings = "tnum"),
+                    color = cs.onTertiaryContainer,
+                )
+            }
+        }
     }
 }
 
@@ -629,7 +817,7 @@ fun NeteasePlaylistDetailScreen(
         }
     }
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars)) {
         Row(
             Modifier
                 .fillMaxWidth()

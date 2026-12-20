@@ -2,7 +2,7 @@
 
 一个本地优先的 Android 音乐播放器，界面按 Material 3 Expressive 设计：动态取色、连续曲率圆角、弹簧动效和玻璃质感的底栏，同时支持本地曲库与网易云音乐。
 
-> 当前版本：0.9.3 · 最低 Android 10（API 29）· Kotlin + Jetpack Compose
+> 当前版本：0.9.4 · 最低 Android 10（API 29）· Kotlin + Jetpack Compose
 
 ## 功能
 

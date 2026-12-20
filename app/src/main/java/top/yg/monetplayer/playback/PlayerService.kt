@@ -8,6 +8,7 @@ import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.ResolvingDataSource
+import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSession
@@ -34,12 +35,17 @@ class PlayerService : MediaSessionService() {
                     "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
             )
             .setAllowCrossProtocolRedirects(true)
+        // 在线音频走 Media3 的磁盘缓存（512MB LRU），设置页可以查看和清理。
+        val cachedHttp = CacheDataSource.Factory()
+            .setCache(MusicCache.open(this))
+            .setUpstreamDataSourceFactory(http)
+            .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
         // 上游必须是 DefaultDataSource：它按 scheme 分流，本地 content:// 和 file://
         // 走文件数据源，http/https 才交给上面配好 UA 的 HTTP 数据源。
         // 之前直接用 DefaultHttpDataSource 当上游，本地歌曲会被判成不支持 scheme，
         // 于是点歌就报"无法播放"并一路跳歌。
         val resolving = ResolvingDataSource.Factory(
-            DefaultDataSource.Factory(this, http)
+            DefaultDataSource.Factory(this, cachedHttp)
         ) { spec ->
             if (spec.uri.scheme == "netease") {
                 val id = spec.uri.lastPathSegment?.toLongOrNull()
@@ -61,6 +67,7 @@ class PlayerService : MediaSessionService() {
     override fun onTaskRemoved(rootIntent: android.content.Intent?) {}
     override fun onDestroy() {
         session?.release(); player?.release(); session = null; player = null
+        MusicCache.close()
         super.onDestroy()
     }
 }

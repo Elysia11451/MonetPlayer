@@ -5,6 +5,9 @@
 
 package top.yg.monetplayer.ui
 
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -18,7 +21,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -29,6 +35,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenuGroup
 import androidx.compose.material3.DropdownMenuPopup
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.ListItemColors
 import androidx.compose.material3.MenuDefaults
@@ -41,21 +48,32 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.rememberSliderState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 import top.yg.monetplayer.data.Appearance
+import top.yg.monetplayer.data.BackdropMode
+import top.yg.monetplayer.data.StorageTools
+import top.yg.monetplayer.data.UpdateInfo
+import top.yg.monetplayer.data.UpdateResult
+import top.yg.monetplayer.data.UpdateChecker
+import top.yg.monetplayer.netease.NeteaseClient
 import top.yg.monetplayer.netease.NeteaseProfile
 import top.yg.monetplayer.netease.NeteaseQuality
 import top.yg.monetplayer.netease.NeteaseSession
@@ -86,19 +104,51 @@ fun SettingsScreen(
     onQuality: (NeteaseQuality) -> Unit = {},
     onRadius: (Int) -> Unit = {},
     onSpec2025: (Boolean) -> Unit = {},
+    backdropMode: BackdropMode = BackdropMode.ROTATION,
+    backdropCustom: Boolean = false,
+    onBackdropMode: (BackdropMode) -> Unit = {},
+    onPickBackdrop: () -> Unit = {},
+    onClearBackdrop: () -> Unit = {},
     songCount: Int = 0,
     scanning: Boolean = false,
-    version: String = "0.9.3",
+    version: String = "0.9.4",
     onRescan: () -> Unit = {},
     onImport: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val profile by NeteaseSession.profile.collectAsState()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var accountOpen by remember { mutableStateOf(false) }
+    var cacheBusy by remember { mutableStateOf(false) }
+    var updateChecking by remember { mutableStateOf(false) }
+    var updateInfo by remember { mutableStateOf<UpdateInfo?>(null) }
     val ms = LocalM3Motion.current
+
+    val checkUpdate: () -> Unit = {
+        if (!updateChecking) {
+            updateChecking = true
+            scope.launch {
+                when (val result = UpdateChecker.check(version)) {
+                    is UpdateResult.Available -> {
+                        updateInfo = result.info
+                    }
+                    is UpdateResult.UpToDate -> {
+                        Toast.makeText(context, "已是最新版本 v$version", Toast.LENGTH_SHORT).show()
+                    }
+                    is UpdateResult.Failed -> {
+                        Toast.makeText(context, "检查更新失败：${result.message}", Toast.LENGTH_SHORT).show()
+                    }
+                }
+                updateChecking = false
+            }
+        }
+    }
     AnimatedContent(
         targetState = accountOpen,
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier
+            .fillMaxSize()
+            .windowInsetsPadding(WindowInsets.statusBars),
         transitionSpec = {
             if (targetState) {
                 (slideInHorizontally(ms.defaultSpatialSpec()) { it / 8 } +
@@ -193,6 +243,38 @@ fun SettingsScreen(
                 supporting = "使用系统壁纸生成配色",
                 checked = appearance.useWallpaperMonet,
                 onCheckedChange = onWallpaperMonet,
+            )
+        }
+
+        Spacer(Modifier.height(Space.x6))
+
+        SectionTitle("背景")
+        SegmentedGroup {
+            val custom = backdropMode == BackdropMode.CUSTOM && backdropCustom
+            ChoiceItem(
+                index = 0,
+                count = 2,
+                title = "背景样式",
+                supporting = if (custom) "正在使用你从图库选择的图片"
+                    else "Material 3 Expressive 官方形状背景",
+                value = if (custom) "图库" else "M3E",
+                options = listOf(
+                    ChoiceOption("M3E 背景", "官方形状与主题色"),
+                    ChoiceOption("图库图片", "从系统图库选择一张自己的图片"),
+                ),
+                selected = if (custom) 1 else 0,
+                onSelect = {
+                    if (it == 0) onBackdropMode(BackdropMode.ROTATION) else onPickBackdrop()
+                },
+            )
+            ActionItem(
+                index = 1,
+                count = 2,
+                title = "恢复默认背景",
+                supporting = "清除自选图片，回到 M3E 形状背景",
+                trailing = if (backdropCustom) "恢复" else "默认",
+                enabled = backdropCustom,
+                onClick = onClearBackdrop,
             )
         }
 
@@ -323,14 +405,94 @@ fun SettingsScreen(
 
         Spacer(Modifier.height(Space.x6))
 
+        SectionTitle("储存空间")
+        SegmentedGroup {
+            ActionItem(
+                index = 0,
+                count = 1,
+                title = "清理缓存",
+                supporting = "封面图片、歌词、临时文件与在线播放缓存",
+                trailing = if (cacheBusy) "清理中…" else "清理",
+                enabled = !cacheBusy,
+                onClick = {
+                    if (!cacheBusy) {
+                        scope.launch {
+                            cacheBusy = true
+                            var freed = StorageTools.clearAppCache(context)
+                            freed += StorageTools.clearMusicCache(context)
+                            TrackCovers.clearAll()
+                            RemoteImages.clearAll()
+                            Backdrops.clear()
+                            NeteaseClient.clearHomeCache()
+                            cacheBusy = false
+                            Toast.makeText(
+                                context,
+                                "已清理缓存 ${formatBytes(freed)}",
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                        }
+                    }
+                },
+            )
+        }
+
+        Spacer(Modifier.height(Space.x6))
+
         SectionTitle("关于")
         SegmentedGroup {
-            AboutItem(index = 0, count = 1, version = version)
+            AboutItem(index = 0, count = 2, version = version)
+            ActionItem(
+                index = 1,
+                count = 2,
+                title = "检查更新",
+                supporting = "从 GitHub Releases 获取最新版本",
+                trailing = if (updateChecking) "检查中…" else "检查",
+                enabled = !updateChecking,
+                onClick = checkUpdate,
+            )
         }
 
         Spacer(Modifier.height(LocalHomeBottomPadding.current + Space.x4))
     }
     }
+    }
+    updateInfo?.let { info ->
+        AlertDialog(
+            onDismissRequest = { updateInfo = null },
+            title = { Text("发现新版本 v${info.version}") },
+            text = {
+                Column {
+                    Text(
+                        "当前版本 v$version",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (info.notes.isNotBlank()) {
+                        Spacer(Modifier.height(Space.x2))
+                        Text(
+                            info.notes,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(info.url))
+                        runCatching { context.startActivity(intent) }
+                            .onFailure {
+                                Toast.makeText(context, "无法打开浏览器", Toast.LENGTH_SHORT).show()
+                            }
+                        updateInfo = null
+                    },
+                ) { Text("前往下载") }
+            },
+            dismissButton = {
+                TextButton(onClick = { updateInfo = null }) { Text("稍后") }
+            },
+        )
     }
 }
 
@@ -533,6 +695,62 @@ private fun ValuePill(text: String) {
         Spacer(Modifier.width(Space.x1))
         ChevronDown(cs.onSurfaceVariant)
     }
+}
+
+/** 可点击的设置动作行：清理缓存、检查更新这类一次性动作。 */
+@Composable
+private fun ActionItem(
+    index: Int,
+    count: Int,
+    title: String,
+    supporting: String,
+    trailing: String? = null,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+    val cs = MaterialTheme.colorScheme
+    SegmentedListItem(
+        onClick = { if (enabled) onClick() },
+        shapes = itemShapes(index, count),
+        colors = itemColors(),
+        supportingContent = {
+            Text(
+                supporting,
+                style = MaterialTheme.typography.bodyMedium,
+                color = cs.onSurfaceVariant,
+            )
+        },
+        trailingContent = if (trailing != null) {
+            {
+                Text(
+                    trailing,
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontFeatureSettings = "tnum",
+                    ),
+                    color = if (enabled) cs.primary else cs.onSurfaceVariant,
+                )
+            }
+        } else null,
+    ) {
+        Text(
+            title,
+            style = MaterialTheme.typography.bodyLarge,
+            color = if (enabled) cs.onSurface else cs.onSurfaceVariant,
+        )
+    }
+}
+
+private fun formatBytes(bytes: Long): String {
+    if (bytes <= 0L) return "0 B"
+    val units = arrayOf("B", "KB", "MB", "GB", "TB")
+    var value = bytes.toDouble()
+    var unit = 0
+    while (value >= 1024.0 && unit < units.lastIndex) {
+        value /= 1024.0
+        unit++
+    }
+    return if (unit == 0) "$bytes B"
+    else String.format(java.util.Locale.US, "%.1f %s", value, units[unit])
 }
 
 private data class ChoiceOption(val label: String, val detail: String? = null)

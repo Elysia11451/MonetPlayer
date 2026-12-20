@@ -252,11 +252,12 @@ fun Md3eSearchEntry(
     modifier: Modifier = Modifier,
 ) {
     val cs = MaterialTheme.colorScheme
+    val radius = LocalCardRadius.current
+    val shape = remember(radius) { smoothShape(radius) }
     Row(
         modifier
             .height(56.dp)
-            .clip(capsuleShape())
-            .background(cs.surfaceContainerHigh)
+            .floatingSurface(shape, cs.surfaceContainerHigh, elevation = 4.dp)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = ripple(),
@@ -292,6 +293,8 @@ fun Md3eSearchField(
     onClear: (() -> Unit)? = null,
 ) {
     val cs = MaterialTheme.colorScheme
+    val radius = LocalCardRadius.current
+    val shape = remember(radius) { smoothShape(radius) }
     TextField(
         value = value,
         onValueChange = onValueChange,
@@ -317,7 +320,7 @@ fun Md3eSearchField(
                 }
             }
         } else null,
-        shape = capsuleShape(),
+        shape = shape,
         colors = TextFieldDefaults.colors(
             focusedContainerColor = cs.surfaceContainerHigh,
             unfocusedContainerColor = cs.surfaceContainerHigh,

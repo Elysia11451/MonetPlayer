@@ -3,6 +3,7 @@ package top.yg.monetplayer.ui
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
@@ -38,17 +40,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.roundToInt
 
 /**
  * 主页：首页（网易云推荐）、本地曲库、设置。
@@ -106,6 +112,19 @@ fun MonetBottomBar(
     var barWidth by remember { mutableIntStateOf(0) }
     val widthNow = rememberUpdatedState(barWidth)
     val selectNow = rememberUpdatedState(onSelect)
+    val selectedIndex = when (tab) {
+        HomeTab.HOME -> 0
+        HomeTab.LIBRARY -> 1
+        else -> 2
+    }
+    val indicatorSlide by animateFloatAsState(
+        targetValue = selectedIndex.toFloat(),
+        animationSpec = LocalM3Motion.current.defaultSpatialSpec(),
+        label = "nav-indicator-slide",
+    )
+    val density = LocalDensity.current
+    val indicatorWidthPx = with(density) { 64.dp.toPx() }
+    val indicatorTopPx = with(density) { 6.dp.toPx() }
     Box(
         modifier
             .fillMaxWidth()
@@ -146,40 +165,60 @@ fun MonetBottomBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(NavBarMetrics.height)
-                // 阴影层级沿用迷你播放条的语言：灵动档才有浮起，标准档一层浅影，沉浸档纯色面。
-                .then(
-                    if (tier == MotionTier.IMMERSIVE) Modifier else Modifier.shadow(
-                        elevation = if (tier == MotionTier.FULL) 3.dp else 1.dp,
-                        shape = NavBarMetrics.shape,
-                        clip = false,
-                        ambientColor = cs.scrim.copy(alpha = 0.18f),
-                        spotColor = cs.scrim.copy(alpha = 0.22f),
-                    )
-                ),
+                // M3E 抬升层：阴影让导航条看起来是浮在内容上方的一层，
+                // 不用玻璃、不做模糊；不同动效档只浅一点，不再突然掉成平面。
+                .shadow(
+                    elevation = if (tier == MotionTier.IMMERSIVE) 2.dp else 3.dp,
+                    shape = NavBarMetrics.shape,
+                    clip = false,
+                    ambientColor = cs.scrim.copy(alpha = 0.22f),
+                    spotColor = cs.scrim.copy(alpha = 0.28f),
+                )
+                .border(1.dp, cs.outlineVariant.copy(alpha = 0.20f), NavBarMetrics.shape)
+                .clip(NavBarMetrics.shape),
             color = cs.surfaceContainerHigh,
             contentColor = cs.onSurface,
             tonalElevation = 0.dp,
             shadowElevation = 0.dp,
             shape = NavBarMetrics.shape,
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .fillMaxSize()
-                    .selectableGroup(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+            Box(Modifier.fillMaxSize()) {
+                // 单个选中指示器在三格之间滑动：长按拖动快速切换时也走同一支 M3 弹簧。
+                Box(
+                    Modifier
+                        .align(Alignment.TopStart)
+                        .offset {
+                            IntOffset(
+                                x = ((indicatorSlide + 0.5f) * (barWidth / 3f) - indicatorWidthPx / 2f)
+                                    .roundToInt(),
+                                y = indicatorTopPx.roundToInt(),
+                            )
+                        }
+                        .width(64.dp)
+                        .height(32.dp)
+                        .clip(capsuleShape())
+                        .background(cs.secondaryContainer),
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .fillMaxSize()
+                        .selectableGroup(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                 BarItem(
                     selected = tab == HomeTab.HOME,
                     label = "首页",
                     onClick = { onSelect(HomeTab.HOME) },
                     modifier = Modifier.weight(1f),
+                    indicator = false,
                 ) { color -> HomeIcon(color, size = 24.dp) }
                 BarItem(
                     selected = tab == HomeTab.LIBRARY,
                     label = "歌单",
                     onClick = { onSelect(HomeTab.LIBRARY) },
                     modifier = Modifier.weight(1f),
+                    indicator = false,
                 ) { color ->
                     LibraryIcon(
                         color,
@@ -192,12 +231,14 @@ fun MonetBottomBar(
                     label = "设置",
                     onClick = { onSelect(HomeTab.SETTINGS) },
                     modifier = Modifier.weight(1f),
+                    indicator = false,
                 ) { color ->
                     SettingsIcon(
                         color,
                         Modifier.size(24.dp),
                         filled = tab == HomeTab.SETTINGS,
                     )
+                }
                 }
             }
         }
@@ -211,6 +252,7 @@ private fun BarItem(
     label: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    indicator: Boolean = true,
     icon: @Composable (Color) -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
@@ -223,12 +265,12 @@ private fun BarItem(
         label = "nav-press",
     )
     val indicatorColor by animateColorAsState(
-        targetValue = if (selected) cs.secondaryContainer else Color.Transparent,
+        targetValue = if (selected && indicator) cs.secondaryContainer else Color.Transparent,
         animationSpec = ms.defaultEffectsSpec(),
         label = "nav-indicator",
     )
     val indicatorScale by animateFloatAsState(
-        targetValue = if (selected) 1f else 0.68f,
+        targetValue = if (selected && indicator) 1f else 0.68f,
         animationSpec = ms.defaultSpatialSpec(),
         label = "nav-indicator-scale",
     )
@@ -266,11 +308,11 @@ private fun BarItem(
                     .width(64.dp)
                     .height(32.dp)
                     .graphicsLayer {
-                        scaleX = indicatorScale
-                        scaleY = indicatorScale
+                        scaleX = if (indicator) indicatorScale else 1f
+                        scaleY = if (indicator) indicatorScale else 1f
                     }
                     .background(
-                        indicatorColor,
+                        if (indicator) indicatorColor else Color.Transparent,
                         capsuleShape(),
                     ),
                 contentAlignment = Alignment.Center,

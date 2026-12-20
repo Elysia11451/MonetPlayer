@@ -71,6 +71,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Outline
@@ -265,6 +266,24 @@ fun PlayerScreen(
     // 角度只写进 graphicsLayer，不触发重组；经典设计完全不创建这些动画。
     val vinylOut = remember { Animatable(0f) }
     val vinylAngle = remember { mutableFloatStateOf(0f) }
+    // 封面呼吸（播放时轻微放大）与切歌落位回弹。读在 graphicsLayer 里，不触发整页重组。
+    val coverBreath = remember { Animatable(1f) }
+    val coverBounce = remember { Animatable(1f) }
+    LaunchedEffect(ui.isPlaying) {
+        coverBreath.animateTo(
+            targetValue = if (ui.isPlaying) 1.018f else 1f,
+            animationSpec = ms.defaultSpatialSpec(),
+        )
+    }
+    var bounceSettled by remember { mutableIntStateOf(pager.settledPage) }
+    LaunchedEffect(pager.settledPage) {
+        val page = pager.settledPage
+        if (page == bounceSettled) return@LaunchedEffect
+        bounceSettled = page
+        // 无论是切歌键翻页还是手指滑动落位，都在 settledPage 变化时走同一支弹簧。
+        coverBounce.snapTo(if (full) 0.94f else 0.97f)
+        coverBounce.animateTo(1f, animationSpec = ms.defaultSpatialSpec())
+    }
     LaunchedEffect(visible, shown?.id, lively) {
         if (visible && lively) {
             vinylOut.animateTo(1f, animationSpec = ms.slowSpatialSpec())
@@ -421,6 +440,7 @@ fun PlayerScreen(
         val coverShiftPx = with(density) { coverSide.toPx() } * 0.14f
         val vinylSlidePx = with(density) { coverSide.toPx() } * 0.22f
         val vinylDiameter = coverSide * 0.84f
+        val coverRadius = currentCoverRadius(coverSide)
         val thumbSide = 40.dp
 
         // 迷你条的封面落点（本页 root 的局部坐标）。Home 里迷你条的几何与这里共用
@@ -537,6 +557,10 @@ fun PlayerScreen(
                         coverCenter = { coverBoxBounds.center - rootOrigin },
                         modifier = Modifier.fillMaxSize(),
                     )
+                    PlayerFlowAura(
+                        active = ui.isPlaying,
+                        modifier = Modifier.fillMaxSize(),
+                    )
                     Box(
                         Modifier
                             .fillMaxSize()
@@ -647,17 +671,25 @@ fun PlayerScreen(
                             Box(
                                 Modifier
                                     .size(coverSide)
-                                .onGloballyPositioned { coverBoxBounds = it.boundsInRoot() }
-                                .then(coverGesture)
-                                .zIndex(1f)
-                                .graphicsLayer {
-                                    alpha = if (flying == null) 1f else 0f
-                                    // 下滑只拖封面本身：封面跟手向下，背景和控件留在原位；
-                                    // 过阈值后再由整页容器变换收起。不要整页一起平移。
-                                    translationY = if (flying == null) coverDrag else 0f
-                                    translationX = -coverShiftPx * vinylOut.value
-                                },
+                                    .onGloballyPositioned { coverBoxBounds = it.boundsInRoot() }
+                                    .then(coverGesture)
+                                    .zIndex(1f)
+                                    .graphicsLayer {
+                                        alpha = if (flying == null) 1f else 0f
+                                        // 下滑只拖封面本身：封面跟手向下，背景和控件留在原位；
+                                        // 过阈值后再由整页容器变换收起。不要整页一起平移。
+                                        translationY = if (flying == null) coverDrag else 0f
+                                        translationX = -coverShiftPx * vinylOut.value
+                                        // 呼吸和落位回弹放在 Pager 外层：Pager 会裁自己的方形边界，
+                                        // 在里面放大或画阴影会被切成一个方框。
+                                        val s = coverBreath.value * coverBounce.value
+                                        scaleX = s
+                                        scaleY = s
+                                    },
+                                contentAlignment = Alignment.Center,
                             ) {
+                                // 封面本体只由 Pager 的每一页画：不再垫一块固定的背景/阴影底板，
+                                // 否则滑动切歌时底板留在原地，看起来像一张白方框、专辑在上面换。
                                 HorizontalPager(
                                     state = pager,
                                     modifier = Modifier.fillMaxSize(),
@@ -675,7 +707,6 @@ fun PlayerScreen(
                                         },
                                         coverSide = coverSide,
                                         settled = pager.settledPage == page,
-                                        playing = ui.isPlaying && ui.current?.id == track.id,
                                         tier = tier,
                                         sharedScope = if (flying == null) sharedScope else null,
                                         avScope = if (flying == null) avScope else null,

@@ -2,6 +2,7 @@ package top.yg.monetplayer.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -16,6 +17,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -23,7 +25,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -32,6 +37,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -42,6 +48,9 @@ import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -53,15 +62,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import top.yg.monetplayer.data.ShelfStore
 import top.yg.monetplayer.model.Track
 import top.yg.monetplayer.netease.NeteaseClient
@@ -130,6 +143,16 @@ fun PlaylistsScreen(
         MotionTier.STANDARD -> 8
         MotionTier.FULL -> 6
     }
+    val gridState = rememberLazyGridState()
+    val headerState = rememberGridHeaderState(gridState)
+    val hideHeader by animateFloatAsState(
+        targetValue = if (headerState.hidden) 1f else 0f,
+        animationSpec = ms.defaultSpatialSpec(),
+        label = "playlist-header-hide",
+    )
+    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val headerHeight = 188.dp + statusTop
+    val density = LocalDensity.current
 
     LaunchedEffect(profile?.userId) {
         onlinePlaylists = if (NeteaseSession.isLoggedIn()) {
@@ -228,74 +251,12 @@ fun PlaylistsScreen(
                 onToggleFavorite = onToggleFavorite,
             )
         } else {
-            Column(Modifier.fillMaxSize()) {
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(
-                            start = Page.horizontal,
-                            end = Page.horizontal,
-                            top = Page.top,
-                        ),
-                ) {
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                "歌单",
-                                style = MaterialTheme.typography.headlineSmallEmphasized,
-                                color = cs.onSurface,
-                            )
-                            Spacer(Modifier.height(2.dp))
-                            Text(
-                                if (source == PlaylistSource.ONLINE) {
-                                    "${onlinePlaylists.size} 个网易云歌单"
-                                } else {
-                                    "${tracks.size} 首本地歌曲 · ${playlists.size} 个歌单"
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = cs.onSurfaceVariant,
-                            )
-                        }
-                        Md3eIconButton(
-                            onClick = { creating = true },
-                            contentDescription = "新建歌单",
-                            variant = Md3eVariant.FILLED,
-                            size = 40.dp,
-                            icon = { color -> PlusIcon(color, size = 20.dp) },
-                        )
-                    }
-                    Spacer(Modifier.height(Space.x3))
-                    // 搜索区和首页共用同一个 M3E 搜索组件，不再是一颗孤零零的搜索图标。
-                    Md3eSearchEntry(
-                        text = "搜索歌曲、艺人或专辑",
-                        onClick = onSearch,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Spacer(Modifier.height(Space.x2))
-                    PrimaryTabRow(
-                        selectedTabIndex = if (source == PlaylistSource.ONLINE) 0 else 1,
-                        modifier = Modifier.fillMaxWidth(),
-                        containerColor = Color.Transparent,
-                        divider = {},
-                    ) {
-                        Tab(
-                            selected = source == PlaylistSource.ONLINE,
-                            onClick = { source = PlaylistSource.ONLINE },
-                            text = { Text("网易云") },
-                        )
-                        Tab(
-                            selected = source == PlaylistSource.LOCAL,
-                            onClick = { source = PlaylistSource.LOCAL },
-                            text = { Text("本地") },
-                        )
-                    }
-                }
-
-                Spacer(Modifier.height(Space.x1))
-
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .clipToBounds()
+                    .nestedScroll(headerState.connection)
+            ) {
                 PlaylistGrid(
                     playlists = playlists,
                     tracksById = tracksById,
@@ -304,9 +265,94 @@ fun PlaylistsScreen(
                     loggedIn = NeteaseSession.isLoggedIn(),
                     onOpen = { openedId = it },
                     onOpenOnline = { openedOnline = it },
-                    modifier = Modifier
-                        .fillMaxSize(),
+                    state = gridState,
+                    topPadding = headerHeight + Space.x1,
+                    modifier = Modifier.fillMaxSize(),
                 )
+                // 悬浮头部：标题/新建、搜索与分段都收在这一块里，滚动时整体收起。
+                Box(
+                    Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .graphicsLayer {
+                            val px = with(density) { headerHeight.toPx() }
+                            translationY = -hideHeader * px
+                            alpha = 1f - hideHeader
+                        }
+                ) {
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(
+                                start = Page.horizontal,
+                                end = Page.horizontal,
+                                top = statusTop + Space.x2,
+                                bottom = Space.x1,
+                            ),
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    "歌单",
+                                    style = MaterialTheme.typography.headlineSmallEmphasized,
+                                    color = cs.onSurface,
+                                )
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    if (source == PlaylistSource.ONLINE) {
+                                        "${onlinePlaylists.size} 个网易云歌单"
+                                    } else {
+                                        "${tracks.size} 首本地歌曲 · ${playlists.size} 个歌单"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = cs.onSurfaceVariant,
+                                )
+                            }
+                            Box(
+                                Modifier
+                                    .size(40.dp)
+                                    .floatingSurface(CircleShape, cs.surfaceContainerHigh, elevation = 4.dp)
+                                    .clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = ripple(),
+                                        role = Role.Button,
+                                        onClick = { creating = true },
+                                    )
+                                    .semantics { contentDescription = "新建歌单" },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                PlusIcon(cs.onSurfaceVariant, size = 20.dp)
+                            }
+                        }
+                        Spacer(Modifier.height(Space.x2))
+                        Md3eSearchEntry(
+                            text = "搜索歌曲、艺人或专辑",
+                            onClick = onSearch,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Spacer(Modifier.height(Space.x1))
+                        PrimaryTabRow(
+                            selectedTabIndex = if (source == PlaylistSource.ONLINE) 0 else 1,
+                            modifier = Modifier.fillMaxWidth(),
+                            containerColor = Color.Transparent,
+                            divider = {},
+                        ) {
+                            Tab(
+                                selected = source == PlaylistSource.ONLINE,
+                                onClick = { source = PlaylistSource.ONLINE },
+                                text = { Text("网易云") },
+                            )
+                            Tab(
+                                selected = source == PlaylistSource.LOCAL,
+                                onClick = { source = PlaylistSource.LOCAL },
+                                text = { Text("本地") },
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -376,16 +422,19 @@ private fun PlaylistGrid(
     onOpenOnline: (NeteasePlaylist) -> Unit = {},
     showLocal: Boolean = true,
     loggedIn: Boolean = false,
+    state: LazyGridState,
+    topPadding: Dp,
     modifier: Modifier = Modifier,
 ) {
     LazyVerticalGrid(
             columns = GridCells.Adaptive(minSize = 148.dp),
-            state = rememberLazyGridState(),
-            modifier = modifier.fillMaxSize(),
+            state = state,
+            modifier = modifier
+                .fillMaxSize(),
             contentPadding = PaddingValues(
                 start = Page.horizontal,
                 end = Page.horizontal,
-                top = Space.x1,
+                top = topPadding,
                 bottom = maxOf(Space.x8 * 3, LocalHomeBottomPadding.current + Space.x4),
             ),
             horizontalArrangement = Arrangement.spacedBy(Space.x3),

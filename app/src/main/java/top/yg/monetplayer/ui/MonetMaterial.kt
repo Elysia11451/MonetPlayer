@@ -1,6 +1,7 @@
 package top.yg.monetplayer.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
@@ -8,6 +9,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -17,6 +19,9 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import top.yg.monetplayer.data.BackdropMode
 import kotlin.random.Random
 
 /**
@@ -79,6 +84,31 @@ fun Modifier.md3ePanel(
     .clip(shape)
     .background(container)
 
+/**
+ * 悬浮控件（搜索胶囊、悬浮按钮等）的统一质感：
+ * 一层轻阴影表示浮起，再补一条 outlineVariant 细边，深色/浅色和自选背景上都能看清轮廓。
+ * 阴影只给 2dp，不抢 M3E 的色调层级，也不至于把控件画成厚重卡片。
+ */
+@Composable
+fun Modifier.floatingSurface(
+    shape: Shape,
+    container: Color,
+    elevation: Dp = 2.dp,
+): Modifier {
+    val cs = MaterialTheme.colorScheme
+    return this
+        .shadow(
+            elevation = elevation,
+            shape = shape,
+            clip = false,
+            ambientColor = cs.scrim.copy(alpha = 0.18f),
+            spotColor = cs.scrim.copy(alpha = 0.24f),
+        )
+        .clip(shape)
+        .background(container)
+        .border(1.dp, cs.outlineVariant.copy(alpha = 0.24f), shape)
+}
+
 /** 噪点覆盖层：单独一层，方便叠在图片或渐变上面。 */
 @Composable
 fun GrainOverlay(alpha: Float = 0.05f, modifier: Modifier = Modifier) {
@@ -90,16 +120,15 @@ fun GrainOverlay(alpha: Float = 0.05f, modifier: Modifier = Modifier) {
 }
 
 /**
- * 页面底：一张干净的 M3 surface。
- *
- * 去掉早期版本的多边形「造型场」和装饰柔光：音乐就是这个应用的视觉主体，
- * 背景只需要用 surface 角色提供安静的底，不再和封面、标题抢注意力。
- * 参数 [motionTier] 保留是为了不影响调用方，背景不再随动效档位变化。
+ * 页面底：M3 Expressive 官方形状构成的柔和背景，默认缓慢轮换；
+ * 用户也可以在设置里换成自己图库里的图片（[BackdropMode.CUSTOM]）。
+ * 颜色全部来自 M3 color roles，并用 surface 色收边，保证文字对比度。
  */
-@Suppress("UNUSED_PARAMETER")
 @Composable
 fun AmbientBackdrop(
     motionTier: MotionTier = MotionTier.FULL,
+    backdropMode: BackdropMode = BackdropMode.ROTATION,
+    customKey: Any? = null,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit = {},
 ) {
@@ -108,6 +137,12 @@ fun AmbientBackdrop(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.surface)
     ) {
+        AppBackdropLayer(
+            mode = backdropMode,
+            tier = motionTier,
+            customKey = customKey,
+            modifier = Modifier.fillMaxSize(),
+        )
         content()
     }
 }

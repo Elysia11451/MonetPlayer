@@ -3,7 +3,6 @@ package top.yg.monetplayer.ui
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
@@ -16,7 +15,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -45,8 +43,6 @@ fun SongCoverPage(
     coverSide: Dp,
     /** 这一页已经停稳（翻页结束）。共享元素只在停稳的那一页登记。 */
     settled: Boolean,
-    /** 正在播放当前这首：封面放大一点，暂停时缩回去（状态驱动的呼吸，不是循环动画）。 */
-    playing: Boolean = false,
     tier: MotionTier,
     sharedScope: androidx.compose.animation.SharedTransitionScope? = null,
     avScope: androidx.compose.animation.AnimatedVisibilityScope? = null,
@@ -55,13 +51,6 @@ fun SongCoverPage(
     modifier: Modifier = Modifier,
 ) {
     val full = tier == MotionTier.FULL
-    val ms = LocalM3Motion.current
-    // 播放态封面轻轻放大一点：和用户在按播放键之间建立反馈，不是循环动画。
-    val playingBoost by animateFloatAsState(
-        targetValue = if (playing) 1.018f else 1f,
-        animationSpec = ms.defaultSpatialSpec(),
-        label = "cover-playing-boost",
-    )
     Box(
         modifier
             .fillMaxSize()
@@ -77,8 +66,8 @@ fun SongCoverPage(
                 // 离轴的页只缩一点、淡一点，不歪：歪着转的封面在 720p 屏上
                 // 边缘会露出锯齿，而且和"整页滑走"的位移打架。
                 val s = 1f - 0.06f * d
-                scaleX = s * playingBoost
-                scaleY = s * playingBoost
+                scaleX = s
+                scaleY = s
                 alpha = if (full) 1f - 0.35f * d else 1f
             },
         contentAlignment = Alignment.Center,
@@ -116,14 +105,8 @@ private fun CoverArt(
         if (value == null) value = TrackCovers.loadLarge(context, track)
     }
     val cs = MaterialTheme.colorScheme
-    val tier = LocalMotionTier.current
     val radius = currentCoverRadius(side)
     val shape = remember(radius) { smoothShape(radius) }
-    val elevation = when (tier) {
-        MotionTier.FULL -> 10.dp
-        MotionTier.STANDARD -> 4.dp
-        MotionTier.IMMERSIVE -> 0.dp
-    }
     Box(
         modifier = Modifier
             .size(side)
@@ -142,10 +125,6 @@ private fun CoverArt(
                         )
                     }
                 } else Modifier
-            )
-            .then(
-                if (elevation > 0.dp) Modifier.shadow(elevation, shape, clip = false)
-                else Modifier
             )
             .clip(shape)
             .background(cs.surfaceContainerHigh),

@@ -16,6 +16,8 @@ import top.yg.monetplayer.ui.SeekBarStyle
 import top.yg.monetplayer.netease.NeteaseQuality
 import top.yg.monetplayer.netease.PlaybackQualityPrefs
 
+enum class BackdropMode { ROTATION, CUSTOM }
+
 /**
  * 外观设置。全部落在 App 私有 Preferences，不写外部存储。
  *
@@ -40,6 +42,8 @@ data class Appearance(
     val playerAnimation: PlayerAnimationStyle,
     /** 经典播放页的进度条样式；默认保留原来的直线滑块。 */
     val seekBarStyle: SeekBarStyle,
+    /** 首页背景：默认 M3E 官方形状轮换，也可以选图库里的图片。 */
+    val backdropMode: BackdropMode = BackdropMode.ROTATION,
 )
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore("settings")
@@ -71,6 +75,9 @@ class SettingsStore(private val context: Context) {
             seekBarStyle = runCatching {
                 SeekBarStyle.valueOf(p[K_SEEKBAR] ?: SeekBarStyle.STANDARD.name)
             }.getOrDefault(SeekBarStyle.STANDARD),
+            backdropMode = runCatching {
+                BackdropMode.valueOf(p[K_BACKDROP] ?: BackdropMode.ROTATION.name)
+            }.getOrDefault(BackdropMode.ROTATION),
         )
     }
 
@@ -93,6 +100,8 @@ class SettingsStore(private val context: Context) {
         context.dataStore.edit { it[K_PLAYER_ANIMATION] = style.name }
     suspend fun setSeekBarStyle(style: SeekBarStyle) =
         context.dataStore.edit { it[K_SEEKBAR] = style.name }
+    suspend fun setBackdropMode(mode: BackdropMode) =
+        context.dataStore.edit { it[K_BACKDROP] = mode.name }
     suspend fun setLibrarySort(sort: LibrarySort) = context.dataStore.edit { it[K_SORT] = sort.name }
     suspend fun setQuality(quality: NeteaseQuality) {
         PlaybackQualityPrefs.save(context, quality)
@@ -111,5 +120,6 @@ class SettingsStore(private val context: Context) {
         val K_SEEKBAR = stringPreferencesKey("seekbar_style")
         val K_SORT = stringPreferencesKey("library_sort")
         val K_QUALITY = stringPreferencesKey("quality")
+        val K_BACKDROP = stringPreferencesKey("backdrop_mode")
     }
 }

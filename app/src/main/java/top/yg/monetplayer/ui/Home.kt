@@ -81,6 +81,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Job
 import top.yg.monetplayer.data.Appearance
+import top.yg.monetplayer.data.BackdropMode
 import top.yg.monetplayer.data.SettingsStore
 import top.yg.monetplayer.fill.MetadataFiller
 import top.yg.monetplayer.model.Lyric
@@ -111,6 +112,7 @@ private val DEFAULT_APPEARANCE = Appearance(
     quality = NeteaseQuality.default,
     playerAnimation = PlayerAnimationStyle.CLASSIC,
     seekBarStyle = SeekBarStyle.STANDARD,
+    backdropMode = BackdropMode.ROTATION,
 )
 
 @Composable
@@ -168,6 +170,7 @@ fun HomeView(
     var booted by remember { mutableStateOf(false) }
     var lyricUi by remember { mutableStateOf(LyricUi()) }
     val context = LocalContext.current
+    var backdropRevision by remember { mutableIntStateOf(0) }
 
     // 当前歌曲的背景与色板在首页阶段就预热，迷你条拉满时直接命中缓存，
     // 不会在播放页切入那一帧露出深色底。
@@ -269,6 +272,23 @@ fun HomeView(
                 if (added > 0) "已导入 $added 首歌曲" else "没有新导入的歌曲",
                 Toast.LENGTH_SHORT,
             ).show()
+        }
+    }
+
+    // 自选背景：图库选图后复制到 App 私有目录，不依赖临时 Uri 权限。
+    val backdropPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val ok = AppBackdrop.import(context, uri)
+            if (ok) {
+                settings.setBackdropMode(BackdropMode.CUSTOM)
+                backdropRevision++
+                Toast.makeText(context, "已设置背景图片", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(context, "背景图片读取失败", Toast.LENGTH_SHORT).show()
+            }
         }
     }
 
@@ -478,7 +498,11 @@ fun HomeView(
             val expandRangePx = with(LocalDensity.current) { expandTop.toPx() }.coerceAtLeast(1f)
             // 底色不是一块平色：底色 + 两团环境光 + 噪点。
             // 卡片浮在这上面才不像"贴在墙上"。
-            AmbientBackdrop(motionTier = appearance.motionTier)
+            AmbientBackdrop(
+                motionTier = appearance.motionTier,
+                backdropMode = appearance.backdropMode,
+                customKey = backdropRevision,
+            )
             // 内容铺满整屏，导航条与迷你条都浮在它上面；导航条不再把列表拦腰裁断。
             val homeBottomPadding = navInset + NavBarMetrics.margin + NavBarMetrics.height + Space.x2 +
                 if (current != null) MiniPlayerMetrics.height + MiniPlayerMetrics.bottomGap else 0.dp
@@ -487,10 +511,10 @@ fun HomeView(
                 Box(
                     Modifier
                         .fillMaxSize()
+                        // 内容铺到状态栏下面（全屏）：顶部安全区由各页面自己让出，
+                        // 列表滚动时可以真的从状态栏后面滑过去，背景也不再被裁掉一条。
                         .windowInsetsPadding(
-                            WindowInsets.safeDrawing.only(
-                                WindowInsetsSides.Horizontal + WindowInsetsSides.Top
-                            )
+                            WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)
                         )
                 ) {
                     // 三个 tab 的内容抽成一个 lambda，好让上面那层"翻"能套在它外面
@@ -554,7 +578,18 @@ fun HomeView(
                                 appearance = appearance,
                                 songCount = tracks.size,
                                 scanning = scanning,
-                                version = "0.9.3",
+                                version = "0.9.4",
+                                backdropMode = appearance.backdropMode,
+                                backdropCustom = AppBackdrop.exists(context),
+                                onBackdropMode = { mode ->
+                                    scope.launch { settings.setBackdropMode(mode) }
+                                },
+                                onPickBackdrop = { backdropPicker.launch(arrayOf("image/*")) },
+                                onClearBackdrop = {
+                                    AppBackdrop.clear(context)
+                                    backdropRevision++
+                                    scope.launch { settings.setBackdropMode(BackdropMode.ROTATION) }
+                                },
                                 onRescan = rescan,
                                 onImport = { picker.launch(arrayOf("audio/*")) },
                                 onRadius = { dp -> scope.launch { settings.setRadius(dp) } },
@@ -578,13 +613,19 @@ fun HomeView(
                     AnimatedContent(
                         targetState = tab,
                         transitionSpec = {
-                            // 一级目的地之间按 M3E 的 top-level 转场：快速淡出、淡入。
-                            // 顶层页面之间不做横向滑动，避免暗示可以左右滑动切换 tab；
-                            // 层级页面前进/返回仍然用统一的横向 + 淡入淡出。
-                            fadeIn(
-                                if (calm) ms.fastEffectsSpec<Float>()
-                                else ms.defaultEffectsSpec()
-                            ) togetherWith fadeOut(ms.fastEffectsSpec())
+                            // M3E top-level fade-through：旧页快速淡出，新页带轻微缩放与弹簧淡入。
+                            // 长按拖动导航栏时连续切换也是同一套运动，不再硬切。
+                            (
+                                fadeIn(ms.defaultEffectsSpec()) +
+                                    if (calm) {
+                                        androidx.compose.animation.EnterTransition.None
+                                    } else {
+                                        scaleIn(
+                                            animationSpec = ms.defaultSpatialSpec(),
+                                            initialScale = 0.94f,
+                                        )
+                                    }
+                                ) togetherWith fadeOut(ms.fastEffectsSpec())
                         },
                         label = "tab",
                     ) { t -> tabBody(t) }

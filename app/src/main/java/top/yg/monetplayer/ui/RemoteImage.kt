@@ -49,6 +49,11 @@ object RemoteImages {
         failed.clear()
     }
 
+    fun clearAll() {
+        cache.evictAll()
+        failed.clear()
+    }
+
     private fun recentlyFailed(url: String): Boolean {
         val at = failed[url] ?: return false
         if (System.currentTimeMillis() - at < MISS_TTL) return true
