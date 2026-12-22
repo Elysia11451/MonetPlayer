@@ -96,11 +96,10 @@ fun LyricsRail(
     /** true = 逐字歌词引擎（Accompanist Lyrics UI）；false = 旧版逐行渲染。 */
     karaoke: Boolean = false,
     /**
-     * 律动模式专用：当前歌词要更醒目。
+     * 律动模式专用：让文字更醒目。
      *
-     * 逐字库把当前行的"未唱部分"压到 20%，并把邻行虚化 + 压到 40%，在播放页的
-     * 封面背景上会显得很淡。灵动档改用本文件的逐行引擎：字号/字重/透明度由
-     * 我们控制，未唱部分也保持清晰；经典模式仍使用原逐字库。
+     * 只影响库不可用时（未同步 / 关闭逐字 / 纯文本）的降级渲染；逐字歌词仍统一
+     * 使用 Accompanist Lyrics UI，其滚动与跟随效果在经典、律动两种模式下保持一致。
      */
     prominent: Boolean = false,
 ) {
@@ -118,7 +117,7 @@ fun LyricsRail(
         return
     }
     // 新引擎：行级/逐字时间轴都交给库的预排版 + 逐帧绘制渲染
-    if (karaoke && ui.lyric.synced && !prominent) {
+    if (karaoke && ui.lyric.synced) {
         Box(modifier) {
             KaraokeLyrics(
                 lyric = ui.lyric,
