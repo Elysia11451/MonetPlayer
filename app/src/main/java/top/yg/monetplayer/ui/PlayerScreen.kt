@@ -73,6 +73,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.CornerRadius
@@ -283,10 +284,14 @@ fun PlayerScreen(
     val scheme = rememberSongScheme(shown, useCoverSeed, spec2025)
     val cs = scheme
     val outerDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val glassStyle = remember(cs.surfaceContainerLowest) {
+    val glassStyle = remember(cs.surfaceContainerLowest, outerDark) {
         HazeBlurStyle {
-            blurRadius(20.dp)
-            backgroundColor(cs.surfaceContainerLowest.copy(alpha = 0.56f))
+            // 律动底栏要的是"磨砂玻璃"：先把下面的封面/背景糊掉，再盖一层足够不透明的
+            // 表面色。之前的 56% 透明度会让人一眼看见底图，按钮和文字反而看不清。
+            blurRadius(24.dp)
+            backgroundColor(
+                cs.surfaceContainerLowest.copy(alpha = if (outerDark) 0.82f else 0.80f)
+            )
         }
     }
 
@@ -838,6 +843,7 @@ fun PlayerScreen(
                                     Modifier
                                         .fillMaxWidth()
                                         .weight(1f)
+                                        .lyricsScrim(lively)
                                 ) {
                                     LyricsRail(
                                         ui = lyricUi,
@@ -845,6 +851,7 @@ fun PlayerScreen(
                                         positionMs = ui.positionMs,
                                         playing = ui.isPlaying,
                                         karaoke = lyricKaraoke,
+                                        prominent = lively,
                                         onSeekLine = onSeek,
                                         modifier = Modifier.fillMaxSize(),
                                     )
@@ -979,13 +986,19 @@ fun PlayerScreen(
                         ) {
                             albumPane(Modifier.weight(0.46f).fillMaxHeight())
                             Spacer(Modifier.width(Space.x6))
-                            Box(Modifier.weight(0.54f).fillMaxHeight()) {
+                            Box(
+                                Modifier
+                                    .weight(0.54f)
+                                    .fillMaxHeight()
+                                    .lyricsScrim(lively)
+                            ) {
                                 LyricsRail(
                                     ui = lyricUi,
                                     tier = tier,
                                     positionMs = ui.positionMs,
                                     playing = ui.isPlaying,
                                     karaoke = lyricKaraoke,
+                                    prominent = lively,
                                     onSeekLine = onSeek,
                                     modifier = Modifier.fillMaxSize(),
                                 )
@@ -1072,6 +1085,7 @@ fun PlayerScreen(
                             Modifier
                                 .fillMaxWidth()
                                 .weight(1f)
+                                .lyricsScrim(lively)
                                 .onLyricsTap(
                                     scope = scope,
                                     onSingleTap = { lyricsMinimal = !lyricsMinimal },
@@ -1087,6 +1101,7 @@ fun PlayerScreen(
                                 positionMs = ui.positionMs,
                                 playing = ui.isPlaying,
                                 karaoke = lyricKaraoke,
+                                prominent = lively,
                                 onSeekLine = onSeek,
                                 modifier = Modifier.fillMaxSize(),
                             )
@@ -1756,8 +1771,8 @@ private fun PlayerGlassDock(
                 contentDescription = if (favorite) "取消收藏" else "收藏",
                 variant = Md3eVariant.TEXT,
                 size = side,
-                contentColor = if (favorite) cs.primary else null,
-                icon = { c -> FavoriteIcon(favorite, color = c, size = 22.dp) },
+                contentColor = if (favorite) cs.primary else cs.onSurface,
+                icon = { c -> FavoriteIcon(favorite, color = c, size = 24.dp) },
             )
         }
         val lyricsButton: @Composable () -> Unit = {
@@ -1767,8 +1782,8 @@ private fun PlayerGlassDock(
                     contentDescription = if (lyricsActive) "返回封面" else "歌词",
                     variant = Md3eVariant.TEXT,
                     size = side,
-                    contentColor = if (lyricsActive) cs.primary else null,
-                    icon = { c -> LyricsIcon(color = c, size = 22.dp) },
+                    contentColor = if (lyricsActive) cs.primary else cs.onSurface,
+                    icon = { c -> LyricsIcon(color = c, size = 24.dp) },
                 )
             }
         }
@@ -1778,11 +1793,12 @@ private fun PlayerGlassDock(
                 contentDescription = "播放方式：$modeLabel",
                 variant = Md3eVariant.TEXT,
                 size = side,
+                contentColor = cs.onSurface,
                 icon = { c ->
                     when (mode) {
-                        1 -> ShuffleIcon(color = c, size = 22.dp)
-                        2 -> RepeatIcon(one = true, color = c, size = 22.dp)
-                        else -> SequentialIcon(color = c, size = 22.dp)
+                        1 -> ShuffleIcon(color = c, size = 24.dp)
+                        2 -> RepeatIcon(one = true, color = c, size = 24.dp)
+                        else -> SequentialIcon(color = c, size = 24.dp)
                     }
                 },
             )
@@ -1793,7 +1809,8 @@ private fun PlayerGlassDock(
                 contentDescription = "播放队列",
                 variant = Md3eVariant.TEXT,
                 size = side,
-                icon = { c -> QueueIcon(color = c, size = 22.dp) },
+                contentColor = cs.onSurface,
+                icon = { c -> QueueIcon(color = c, size = 24.dp) },
             )
         }
         val landscapeButton: @Composable () -> Unit = {
@@ -1802,8 +1819,8 @@ private fun PlayerGlassDock(
                 contentDescription = if (landscape) "退出横屏" else "横屏播放",
                 variant = Md3eVariant.TEXT,
                 size = side,
-                contentColor = if (landscape) cs.primary else null,
-                icon = { c -> ScreenRotationIcon(color = c, size = 22.dp) },
+                contentColor = if (landscape) cs.primary else cs.onSurface,
+                icon = { c -> ScreenRotationIcon(color = c, size = 24.dp) },
             )
         }
         val playButton: @Composable () -> Unit = {
@@ -1837,7 +1854,8 @@ private fun PlayerGlassDock(
                 contentDescription = "上一首",
                 variant = Md3eVariant.TEXT,
                 size = side,
-                icon = { c -> PrevIcon(color = c, size = 22.dp) },
+                contentColor = cs.onSurface,
+                icon = { c -> PrevIcon(color = c, size = 24.dp) },
             )
         }
         val nextButton: @Composable () -> Unit = {
@@ -1846,7 +1864,8 @@ private fun PlayerGlassDock(
                 contentDescription = "下一首",
                 variant = Md3eVariant.TEXT,
                 size = side,
-                icon = { c -> NextIcon(color = c, size = 22.dp) },
+                contentColor = cs.onSurface,
+                icon = { c -> NextIcon(color = c, size = 24.dp) },
             )
         }
 
@@ -1855,6 +1874,22 @@ private fun PlayerGlassDock(
                 .fillMaxWidth()
                 .clip(shape)
                 .hazeBlur(input = HazeInput.Sources(hazeState), style = glassStyle)
+                .drawWithContent {
+                    val dark = cs.surface.luminance() < 0.5f
+                    // 磨砂材质：模糊之后叠一层薄薄的受光面和颗粒，避免一整块死板的
+                    // 半透明色。只画在按钮下面，不影响图标与文字的对比度。
+                    drawRect(
+                        Brush.verticalGradient(
+                            listOf(
+                                Color.White.copy(alpha = if (dark) 0.13f else 0.30f),
+                                Color.White.copy(alpha = if (dark) 0.03f else 0.10f),
+                                Color.Black.copy(alpha = if (dark) 0.12f else 0.03f),
+                            )
+                        )
+                    )
+                    drawRect(MonetMaterial.grainBrush(1f), alpha = 0.3f)
+                    drawContent()
+                }
                 .border(
                     width = 1.dp,
                     brush = Brush.verticalGradient(
@@ -1914,6 +1949,28 @@ private fun PlayerGlassDock(
             }
         }
     }
+}
+
+/**
+ * 律动模式歌词区的对比衬底。
+ *
+ * 不画成一块边缘生硬的卡片，而是只在歌词所在的中段压一层很薄的表面色、
+ * 上下渐隐。这样封面背景仍能透出来，当前歌词周围的对比度却明显提高。
+ */
+@Composable
+private fun Modifier.lyricsScrim(enabled: Boolean): Modifier {
+    if (!enabled) return this
+    val cs = MaterialTheme.colorScheme
+    val dark = cs.surface.luminance() < 0.5f
+    val middle = cs.surface.copy(alpha = if (dark) 0.58f else 0.48f)
+    return this.background(
+        Brush.verticalGradient(
+            0f to Color.Transparent,
+            0.18f to middle,
+            0.82f to middle,
+            1f to Color.Transparent,
+        )
+    )
 }
 
 /**
