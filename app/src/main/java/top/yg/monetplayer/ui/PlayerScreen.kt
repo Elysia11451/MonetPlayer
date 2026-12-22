@@ -115,7 +115,6 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
-import android.content.res.Configuration
 import dev.chrisbanes.haze.HazeInput
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
@@ -181,13 +180,8 @@ fun PlayerScreen(
     val t: Track? = ui.current
     val lively = playerAnimation == PlayerAnimationStyle.LIVELY
     val config = LocalConfiguration.current
-    // 600dp 是 M3 的 medium 断点：平板用左右分栏。
-    // 律动模式下手机横屏走紧凑左右栏；经典模式仍保持 v0.9.4 的宽度判断。
-    val wide = config.screenWidthDp >= 600
-    val shortLandscape = lively &&
-        config.orientation == Configuration.ORIENTATION_LANDSCAPE &&
-        config.screenHeightDp < 480
-    val tablet = if (lively) wide && config.screenHeightDp >= 480 else wide
+    // 600dp 是 M3 的 medium 断点：平板和手机横屏都用左右分栏（v0.9.4 的效果）。
+    val tablet = config.screenWidthDp >= 600
     val full = tier == MotionTier.FULL
     // 沉浸模式：页面只留 封面 / 进度条 / 上一首-播放-下一首
     val immersive = tier == MotionTier.IMMERSIVE
@@ -476,17 +470,14 @@ fun PlayerScreen(
         // 系统返回边缘起手。标准/沉浸档不在这里横滑，保持原尺寸。
         val coverGutter = if (full) Space.x5 else 0.dp
         val tabletPaneWidth = if (tablet) (inner - Space.x6) * 0.46f else inner
-        val landscapeLeftWidth = (inner - Space.x6) * 0.40f
         val coverMax = maxHeight * when {
-            shortLandscape -> 0.66f
             tablet -> 0.46f
             immersive -> 0.50f
             else -> 0.42f
         }
         // 律动设计的黑胶要从封面右侧滑出，组合宽度约为封面的 1.28 倍。
         val coverSide = if (lively) {
-            val paneWidth = if (shortLandscape) landscapeLeftWidth else tabletPaneWidth
-            minOf((paneWidth - coverGutter * 2) / 1.28f, coverMax).coerceAtLeast(96.dp)
+            minOf((tabletPaneWidth - coverGutter * 2) / 1.28f, coverMax).coerceAtLeast(96.dp)
         } else {
             minOf(tabletPaneWidth - coverGutter * 2, coverMax)
         }
@@ -809,7 +800,7 @@ fun PlayerScreen(
                                         sharedScope = if (flying == null) sharedScope else null,
                                         avScope = if (flying == null) avScope else null,
                                         onClick = {
-                                            if (!tablet && !shortLandscape) {
+                                            if (!tablet) {
                                                 lyricsMinimal = false
                                                 lyricsMode = true
                                             }
@@ -820,162 +811,89 @@ fun PlayerScreen(
                             }
                         }
                     }
-                    if (shortLandscape) {
-                        // 律动模式手机横屏：左边封面 + 黑胶 + 律动波形，右边标题、歌词、
-                        // 进度和玻璃底栏。横屏按钮只是切 Activity 方向，内容按真实宽度重排。
-                        Row(paneModifier, verticalAlignment = Alignment.CenterVertically) {
-                            Column(
-                                Modifier.weight(0.40f).fillMaxHeight(),
-                                verticalArrangement = Arrangement.Center,
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                            ) {
-                                coverStage(Modifier)
-                                Spacer(Modifier.height(Space.x3))
+                    Column(paneModifier) {
+                        trackHeader()
+
+                        Spacer(Modifier.weight(1f))
+
+                        coverStage(Modifier)
+
+                        if (lively) {
+                            // “律动条”整体向下调一点：和封面之间留出呼吸距离。
+                            Spacer(Modifier.height(Space.x3))
+                            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                                 PlayingWaveform(
                                     active = ui.isPlaying,
-                                    modifier = Modifier.fillMaxWidth(0.9f).height(20.dp),
+                                    modifier = Modifier.fillMaxWidth(0.86f).height(24.dp),
                                 )
                             }
-                            Spacer(Modifier.width(Space.x6))
-                            Column(Modifier.weight(0.60f).fillMaxHeight()) {
-                                trackHeader()
-                                Box(
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .weight(1f)
-                                        .lyricsScrim(lively)
-                                ) {
-                                    LyricsRail(
-                                        ui = lyricUi,
-                                        tier = tier,
-                                        positionMs = ui.positionMs,
-                                        playing = ui.isPlaying,
-                                        karaoke = lyricKaraoke,
-                                        prominent = lively,
-                                        onSeekLine = onSeek,
-                                        modifier = Modifier.fillMaxSize(),
-                                    )
-                                }
-                                SeekBlock(
-                                    progress = progress,
-                                    ui = ui,
-                                    onSeek = onSeek,
-                                    enterP = enterP,
-                                    delay = 0.34f,
-                                    lively = lively,
-                                    seekBarStyle = seekBarStyle,
-                                )
-                                Spacer(Modifier.height(Space.x2))
-                                PlayerGlassDock(
-                                    ui = ui,
-                                    showExtras = !immersive,
-                                    landscape = true,
-                                    onToggleLandscape = onToggleLandscape,
-                                    onPrev = prevTrack,
-                                    onNext = nextTrack,
-                                    onPlayPause = playPause,
-                                    onOpenQueue = { showQueue = true },
-                                    onSetMode = onSetPlayMode,
-                                    favorite = favorite,
-                                    onToggleFavorite = onToggleFavorite,
-                                    onLyrics = {
+                        }
+
+                        Spacer(Modifier.weight(1f))
+
+                        SeekBlock(
+                            progress = progress,
+                            ui = ui,
+                            onSeek = onSeek,
+                            enterP = enterP,
+                            delay = 0.34f,
+                            lively = lively,
+                            seekBarStyle = seekBarStyle,
+                        )
+
+                        if (lively) {
+                            Spacer(Modifier.height(Space.x2))
+                            PlayerGlassDock(
+                                ui = ui,
+                                showExtras = !immersive,
+                                landscape = landscapeMode,
+                                onToggleLandscape = onToggleLandscape,
+                                onPrev = prevTrack,
+                                onNext = nextTrack,
+                                onPlayPause = playPause,
+                                onOpenQueue = { showQueue = true },
+                                onSetMode = onSetPlayMode,
+                                favorite = favorite,
+                                onToggleFavorite = onToggleFavorite,
+                                onLyrics = if (tablet) null else {
+                                    {
                                         lyricsMinimal = false
                                         lyricsMode = true
-                                    },
-                                    lyricsActive = false,
-                                    enterP = enterP,
-                                    delay = 0.50f,
-                                    hazeState = hazeState,
-                                    glassStyle = glassStyle,
-                                )
-                                Spacer(Modifier.height(Space.x1))
-                            }
-                        }
-                    } else {
-                        Column(paneModifier) {
-                            trackHeader()
-
-                            Spacer(Modifier.weight(1f))
-
-                            coverStage(Modifier)
-
-                            if (lively) {
-                                // “律动条”整体向下调一点：和封面之间留出呼吸距离。
-                                Spacer(Modifier.height(Space.x3))
-                                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                                    PlayingWaveform(
-                                        active = ui.isPlaying,
-                                        modifier = Modifier.fillMaxWidth(0.86f).height(24.dp),
-                                    )
-                                }
-                            }
-
-                            Spacer(Modifier.weight(1f))
-
-                            SeekBlock(
-                                progress = progress,
-                                ui = ui,
-                                onSeek = onSeek,
+                                    }
+                                },
+                                lyricsActive = false,
                                 enterP = enterP,
-                                delay = 0.34f,
-                                lively = lively,
-                                seekBarStyle = seekBarStyle,
+                                delay = 0.50f,
+                                hazeState = hazeState,
+                                glassStyle = glassStyle,
                             )
-
-                            if (lively) {
-                                Spacer(Modifier.height(Space.x2))
-                                PlayerGlassDock(
+                            // 底栏整体再往下靠一点，留白比经典模式更小。
+                            Spacer(Modifier.height(Space.x1))
+                        } else {
+                            Spacer(Modifier.height(Space.x3))
+                            TransportRow(
+                                ui = ui,
+                                full = full,
+                                enterP = enterP,
+                                onPrev = prevTrack,
+                                onNext = nextTrack,
+                                onPlayPause = playPause,
+                                compact = false,
+                                delay = 0.44f,
+                            )
+                            Spacer(Modifier.height(Space.x4))
+                            if (!immersive) {
+                                PlayerBottomBar(
                                     ui = ui,
-                                    showExtras = !immersive,
-                                    landscape = landscapeMode,
-                                    onToggleLandscape = onToggleLandscape,
-                                    onPrev = prevTrack,
-                                    onNext = nextTrack,
-                                    onPlayPause = playPause,
                                     onOpenQueue = { showQueue = true },
                                     onSetMode = onSetPlayMode,
-                                    favorite = favorite,
-                                    onToggleFavorite = onToggleFavorite,
-                                    onLyrics = if (tablet) null else {
-                                        {
-                                            lyricsMinimal = false
-                                            lyricsMode = true
-                                        }
-                                    },
-                                    lyricsActive = false,
                                     enterP = enterP,
                                     delay = 0.50f,
-                                    hazeState = hazeState,
-                                    glassStyle = glassStyle,
                                 )
-                                // 底栏整体再往下靠一点，留白比经典模式更小。
-                                Spacer(Modifier.height(Space.x1))
-                            } else {
-                                Spacer(Modifier.height(Space.x3))
-                                TransportRow(
-                                    ui = ui,
-                                    full = full,
-                                    enterP = enterP,
-                                    onPrev = prevTrack,
-                                    onNext = nextTrack,
-                                    onPlayPause = playPause,
-                                    compact = false,
-                                    delay = 0.44f,
-                                )
-                                Spacer(Modifier.height(Space.x4))
-                                if (!immersive) {
-                                    PlayerBottomBar(
-                                        ui = ui,
-                                        onOpenQueue = { showQueue = true },
-                                        onSetMode = onSetPlayMode,
-                                        enterP = enterP,
-                                        delay = 0.50f,
-                                    )
-                                }
-                                Spacer(Modifier.height(Space.x4))
                             }
+                            Spacer(Modifier.height(Space.x4))
                         }
-                    }
+                        }
                     }
                     if (tablet) {
                         Row(

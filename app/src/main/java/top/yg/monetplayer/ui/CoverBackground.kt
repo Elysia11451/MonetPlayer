@@ -38,7 +38,7 @@ private data class BackdropSnapshot(
 )
 
 /**
- * 播放页背景：封面糊图 → 取色柔光 → 压深渐变。
+ * 播放页背景：取色柔光 + 封面底纹 → 压深渐变；流动的光带由 PlayerFlowAura 叠在上面。
  *
  * 切歌后颜色与背景不再交叉淡化，而是以封面中心为圆心、由内向外柔和铺开。
  * 旧画面垫底，新画面用带羽化的径向遮罩揭开：中心实、边缘透明，没有硬圆圈边；
@@ -130,7 +130,8 @@ fun SongBackdrop(
 
 private fun DrawScope.drawBackdrop(s: BackdropSnapshot) {
     drawRect(s.base)
-    s.image?.let { drawBlurFill(it, 1f) }
+    // 封面只留一层低透明度底纹，让上面流动的取色光带成为背景的主角。
+    s.image?.let { drawBlurFill(it, 0.32f) }
     bloom(s.tintA, size.width * 0.20f, size.height * 0.10f, size.height * 0.62f, if (s.dark) 0.30f else 0.16f)
     bloom(s.tintB, size.width * 0.92f, size.height * 0.86f, size.height * 0.55f, if (s.dark) 0.22f else 0.12f)
     drawRect(
