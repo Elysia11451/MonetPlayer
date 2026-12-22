@@ -204,6 +204,23 @@ class M3Motion(val tier: MotionTier, private val systemScale: Float = 1f) {
      */
     fun progressSpec(): FiniteAnimationSpec<Float> = effect(SpringTok.DEFAULT)
 
+    /**
+     * 封面/歌单 Pager 的翻页弹簧。
+     *
+     * 用临界阻尼，不吃 expressive spatial 的过冲：整页内容过冲会先越过目标页、
+     * 再被拉回来，手指刚松开时会看到一次明显回弹，滑起来反而像卡了一下。
+     * 灵动档稍硬一点保留跟手感，标准/沉静档更稳。
+     */
+    fun pagerSpec(): FiniteAnimationSpec<Float> {
+        if (systemScale <= 0.01f) return snap()
+        val stiffness = when (tier) {
+            MotionTier.FULL -> 620f
+            MotionTier.STANDARD -> 720f
+            MotionTier.IMMERSIVE -> 900f
+        } / (systemScale * systemScale)
+        return spring(dampingRatio = 1f, stiffness = stiffness.coerceAtLeast(20f))
+    }
+
     /** 按下：按 M3E 小元件按下的 fast spatial；松手用 default spatial。 */
     fun pressSpec(): FiniteAnimationSpec<Float> = fastSpatialSpec()
 

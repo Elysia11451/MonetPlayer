@@ -5,8 +5,6 @@
 
 package top.yg.monetplayer.ui
 
-import android.content.Intent
-import android.net.Uri
 import android.widget.Toast
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
@@ -66,17 +64,17 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import top.yg.monetplayer.data.Appearance
 import top.yg.monetplayer.data.BackdropMode
 import top.yg.monetplayer.data.StorageTools
-import top.yg.monetplayer.data.UpdateInfo
-import top.yg.monetplayer.data.UpdateResult
-import top.yg.monetplayer.data.UpdateChecker
 import top.yg.monetplayer.netease.NeteaseClient
 import top.yg.monetplayer.netease.NeteaseProfile
 import top.yg.monetplayer.netease.NeteaseQuality
 import top.yg.monetplayer.netease.NeteaseSession
+import top.yg.monetplayer.update.UpdateUiState
 
 /**
  * 设置页。
@@ -114,6 +112,8 @@ fun SettingsScreen(
     version: String = "0.9.4",
     onRescan: () -> Unit = {},
     onImport: () -> Unit = {},
+    onCheckUpdate: () -> Unit = {},
+    updateState: UpdateUiState = UpdateUiState.Idle,
     modifier: Modifier = Modifier,
 ) {
     val profile by NeteaseSession.profile.collectAsState()
@@ -121,28 +121,12 @@ fun SettingsScreen(
     val scope = rememberCoroutineScope()
     var accountOpen by remember { mutableStateOf(false) }
     var cacheBusy by remember { mutableStateOf(false) }
-    var updateChecking by remember { mutableStateOf(false) }
-    var updateInfo by remember { mutableStateOf<UpdateInfo?>(null) }
+    var cacheBytes by remember { mutableStateOf<Long?>(null) }
+    var cacheDialog by remember { mutableStateOf(false) }
     val ms = LocalM3Motion.current
 
-    val checkUpdate: () -> Unit = {
-        if (!updateChecking) {
-            updateChecking = true
-            scope.launch {
-                when (val result = UpdateChecker.check(version)) {
-                    is UpdateResult.Available -> {
-                        updateInfo = result.info
-                    }
-                    is UpdateResult.UpToDate -> {
-                        Toast.makeText(context, "已是最新版本 v$version", Toast.LENGTH_SHORT).show()
-                    }
-                    is UpdateResult.Failed -> {
-                        Toast.makeText(context, "检查更新失败：${result.message}", Toast.LENGTH_SHORT).show()
-                    }
-                }
-                updateChecking = false
-            }
-        }
+    LaunchedEffect(Unit) {
+        cacheBytes = StorageTools.totalCacheSize(context)
     }
     AnimatedContent(
         targetState = accountOpen,
@@ -415,23 +399,7 @@ fun SettingsScreen(
                 trailing = if (cacheBusy) "清理中…" else "清理",
                 enabled = !cacheBusy,
                 onClick = {
-                    if (!cacheBusy) {
-                        scope.launch {
-                            cacheBusy = true
-                            var freed = StorageTools.clearAppCache(context)
-                            freed += StorageTools.clearMusicCache(context)
-                            TrackCovers.clearAll()
-                            RemoteImages.clearAll()
-                            Backdrops.clear()
-                            NeteaseClient.clearHomeCache()
-                            cacheBusy = false
-                            Toast.makeText(
-                                context,
-                                "已清理缓存 ${formatBytes(freed)}",
-                                Toast.LENGTH_SHORT,
-                            ).show()
-                        }
-                    }
+                    if (!cacheBusy) cacheDialog = true
                 },
             )
         }
@@ -446,9 +414,15 @@ fun SettingsScreen(
                 count = 2,
                 title = "检查更新",
                 supporting = "从 GitHub Releases 获取最新版本",
-                trailing = if (updateChecking) "检查中…" else "检查",
-                enabled = !updateChecking,
-                onClick = checkUpdate,
+                trailing = when (updateState) {
+                    UpdateUiState.Checking -> "检查中…"
+                    is UpdateUiState.Downloading -> "下载中…"
+                    is UpdateUiState.Ready -> "待安装"
+                    else -> "检查"
+                },
+                enabled = updateState !is UpdateUiState.Checking &&
+                    updateState !is UpdateUiState.Downloading,
+                onClick = onCheckUpdate,
             )
         }
 
@@ -456,41 +430,61 @@ fun SettingsScreen(
     }
     }
     }
-    updateInfo?.let { info ->
+    if (cacheDialog) {
         AlertDialog(
-            onDismissRequest = { updateInfo = null },
-            title = { Text("发现新版本 v${info.version}") },
+            onDismissRequest = { if (!cacheBusy) cacheDialog = false },
+            title = { Text("清除缓存") },
             text = {
                 Column {
                     Text(
-                        "当前版本 v$version",
+                        cacheBytes?.let { "当前缓存占用 ${formatBytes(it)}" }
+                            ?: "正在计算缓存大小…",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    if (info.notes.isNotBlank()) {
-                        Spacer(Modifier.height(Space.x2))
-                        Text(
-                            info.notes,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                    }
+                    Spacer(Modifier.height(Space.x2))
+                    Text(
+                        "将删除封面、歌词、临时文件和在线播放缓存，不会删除本地歌曲、歌单和收藏。",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             },
             confirmButton = {
                 TextButton(
                     onClick = {
-                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(info.url))
-                        runCatching { context.startActivity(intent) }
-                            .onFailure {
-                                Toast.makeText(context, "无法打开浏览器", Toast.LENGTH_SHORT).show()
+                        cacheDialog = false
+                        if (!cacheBusy) {
+                            cacheBusy = true
+                            scope.launch {
+                                var freed = StorageTools.clearAppCache(context)
+                                freed += StorageTools.clearMusicCache(context)
+                                TrackCovers.clearAll()
+                                RemoteImages.clearAll()
+                                Backdrops.clear()
+                                NeteaseClient.clearHomeCache()
+                                cacheBytes = StorageTools.totalCacheSize(context)
+                                cacheBusy = false
+                                Toast.makeText(
+                                    context,
+                                    if (freed > 0L) {
+                                        "已清理缓存 ${formatBytes(freed)}"
+                                    } else {
+                                        "缓存已经是空的"
+                                    },
+                                    Toast.LENGTH_SHORT,
+                                ).show()
                             }
-                        updateInfo = null
+                        }
                     },
-                ) { Text("前往下载") }
+                    enabled = !cacheBusy,
+                ) { Text("清除") }
             },
             dismissButton = {
-                TextButton(onClick = { updateInfo = null }) { Text("稍后") }
+                TextButton(
+                    onClick = { cacheDialog = false },
+                    enabled = !cacheBusy,
+                ) { Text("取消") }
             },
         )
     }
@@ -738,19 +732,6 @@ private fun ActionItem(
             color = if (enabled) cs.onSurface else cs.onSurfaceVariant,
         )
     }
-}
-
-private fun formatBytes(bytes: Long): String {
-    if (bytes <= 0L) return "0 B"
-    val units = arrayOf("B", "KB", "MB", "GB", "TB")
-    var value = bytes.toDouble()
-    var unit = 0
-    while (value >= 1024.0 && unit < units.lastIndex) {
-        value /= 1024.0
-        unit++
-    }
-    return if (unit == 0) "$bytes B"
-    else String.format(java.util.Locale.US, "%.1f %s", value, units[unit])
 }
 
 private data class ChoiceOption(val label: String, val detail: String? = null)

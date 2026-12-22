@@ -1,5 +1,6 @@
 package top.yg.monetplayer.ui
 
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -50,6 +51,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -85,8 +87,11 @@ fun PlaylistDetailScreen(
     onReorder: ((List<Long>) -> Unit)? = null,
     favoriteIds: List<Long> = emptyList(),
     onToggleFavorite: (Long) -> Unit = {},
+    onSetFavorite: ((List<Long>, Boolean) -> Unit)? = null,
+    onShelfChanged: () -> Unit = {},
 ) {
     val cs = MaterialTheme.colorScheme
+    val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
     val ms = LocalM3Motion.current
     var items by remember(collectionKey) { mutableStateOf(tracks) }
@@ -94,6 +99,7 @@ fun PlaylistDetailScreen(
     var selecting by remember(collectionKey) { mutableStateOf(false) }
     val picked = remember(collectionKey) { mutableStateMapOf<Long, Track>() }
     var menuOpen by remember { mutableStateOf(false) }
+    var addToPlaylistOpen by remember(collectionKey) { mutableStateOf(false) }
     val favoriteSet = remember(favoriteIds) { favoriteIds.toSet() }
 
     BackHandler(enabled = selecting) {
@@ -224,6 +230,43 @@ fun PlaylistDetailScreen(
                     color = cs.onSurface,
                     modifier = Modifier.weight(1f),
                 )
+                if (onSetFavorite != null) {
+                    val selectedIds = picked.keys.toList()
+                    val allFavorite = selectedIds.isNotEmpty() &&
+                        selectedIds.all { it in favoriteSet }
+                    Md3eIconButton(
+                        onClick = {
+                            if (selectedIds.isNotEmpty()) {
+                                onSetFavorite(selectedIds, !allFavorite)
+                                Toast.makeText(
+                                    context,
+                                    if (allFavorite) {
+                                        "已取消收藏 ${selectedIds.size} 首"
+                                    } else {
+                                        "已收藏 ${selectedIds.size} 首"
+                                    },
+                                    Toast.LENGTH_SHORT,
+                                ).show()
+                            }
+                        },
+                        contentDescription = if (allFavorite) "取消收藏" else "收藏",
+                        size = 40.dp,
+                        contentColor = if (allFavorite) cs.primary else cs.onSurfaceVariant,
+                        icon = { c ->
+                            FavoriteIcon(
+                                filled = allFavorite,
+                                color = c,
+                                size = 22.dp,
+                            )
+                        },
+                    )
+                    Md3eIconButton(
+                        onClick = { if (picked.isNotEmpty()) addToPlaylistOpen = true },
+                        contentDescription = "添加到歌单",
+                        size = 40.dp,
+                        icon = { c -> PlaylistAddIcon(c, size = 22.dp) },
+                    )
+                }
                 if (onRemoveTracks != null) {
                     Md3eButton(
                         text = removeLabel,
@@ -274,7 +317,7 @@ fun PlaylistDetailScreen(
                     )
                 }
                 Spacer(Modifier.weight(1f))
-                if (onRemoveTracks != null) {
+                if (onRemoveTracks != null || onSetFavorite != null) {
                     Md3eButton(
                         text = "多选",
                         onClick = { selecting = true },
@@ -396,6 +439,28 @@ fun PlaylistDetailScreen(
                 }
             }
         }
+    }
+
+    if (addToPlaylistOpen) {
+        val playlists = remember(addToPlaylistOpen) { ShelfStore.playlists(context) }
+        AddToPlaylistDialog(
+            count = picked.size,
+            playlists = playlists,
+            onDismiss = { addToPlaylistOpen = false },
+            onPick = { id ->
+                val name = playlists.firstOrNull { it.id == id }?.name ?: ""
+                val added = ShelfStore.addToPlaylist(context, id, picked.keys.toList())
+                onShelfChanged()
+                Toast.makeText(
+                    context,
+                    if (added > 0) "已加入「$name」$added 首" else "歌曲已在「$name」中",
+                    Toast.LENGTH_SHORT,
+                ).show()
+                addToPlaylistOpen = false
+                picked.clear()
+                selecting = false
+            },
+        )
     }
 }
 

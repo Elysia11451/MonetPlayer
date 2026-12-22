@@ -43,6 +43,10 @@ fun VinylDisc(
     reveal: () -> Float,
     slidePx: Float,
     rotation: () -> Float,
+    /** 随 Pager 拖动产生的页偏移（0 = 停稳，±1 = 相邻页）。只在绘制阶段读取。 */
+    dragFraction: () -> Float = { 0f },
+    /** 一页封面宽度，用来把 dragFraction 换成跟手位移。 */
+    pagePx: Float = 0f,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -58,7 +62,9 @@ fun VinylDisc(
         modifier
             .size(diameter)
             .graphicsLayer {
-                translationX = reveal() * slidePx
+                // 唱片和封面共用一页的位移：拖动时跟着手指走，松开后跟 Pager
+                // 同一个临界阻尼弹簧回位。读取在图层阶段，不触发整页重组。
+                translationX = reveal() * slidePx + dragFraction() * pagePx
                 rotationZ = rotation()
                 shadowElevation = 18.dp.toPx()
                 shape = CircleShape

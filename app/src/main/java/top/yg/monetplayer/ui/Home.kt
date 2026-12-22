@@ -1,10 +1,12 @@
 package top.yg.monetplayer.ui
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -75,6 +77,7 @@ import top.yg.monetplayer.data.LibrarySort
 import top.yg.monetplayer.data.UserStore
 import top.yg.monetplayer.data.sortTracks
 import com.materialkolor.ktx.themeColorOrNull
+import top.yg.monetplayer.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -100,10 +103,14 @@ import top.yg.monetplayer.ui.PlayerScreen
 import top.yg.monetplayer.ui.SearchScreen
 import top.yg.monetplayer.ui.SettingsScreen
 import top.yg.monetplayer.ui.SplashOverlay
+import top.yg.monetplayer.update.AppUpdate
+import top.yg.monetplayer.update.InstallResult
+import top.yg.monetplayer.update.UpdateInfo
+import top.yg.monetplayer.update.UpdateUiState
 
 private val DEFAULT_APPEARANCE = Appearance(
     cardRadius = 12,
-    spec2025 = false,
+    spec2025 = true,
     useWallpaperMonet = false,
     coverAsSeed = true,
     dark = true,
@@ -168,6 +175,9 @@ fun HomeView(
     var searchOnline by remember { mutableStateOf(false) }
     var scanning by remember { mutableStateOf(false) }
     var booted by remember { mutableStateOf(false) }
+    // 更新只由设置里的“检查更新”触发：没有启动自动检查，也没有自动检查开关。
+    var updateState by remember { mutableStateOf<UpdateUiState>(UpdateUiState.Idle) }
+    val updateScope = rememberCoroutineScope()
     var lyricUi by remember { mutableStateOf(LyricUi()) }
     val context = LocalContext.current
     var backdropRevision by remember { mutableIntStateOf(0) }
@@ -192,6 +202,22 @@ fun HomeView(
     val toggleTrackFavorite: (Long) -> Unit = { id ->
         UserStore.toggleFavorite(context, id)
         favoriteIds = UserStore.favorites(context)
+    }
+    // 长按多选时一次写入整批收藏状态，界面只刷新一次。
+    val setFavoriteBatch: (List<Long>, Boolean) -> Unit = { ids, favorite ->
+        if (ids.isNotEmpty()) {
+            UserStore.setFavorite(context, ids, favorite)
+            favoriteIds = UserStore.favorites(context)
+        }
+    }
+    // “从曲库移除”只隐藏曲目记录，不删手机里的音频文件；之后重新扫描也不会再进来。
+    val removeFromLibrary: (List<Long>) -> Unit = { ids ->
+        if (ids.isNotEmpty()) {
+            ShelfStore.hide(context, ids)
+            val remaining = tracks.filterNot { it.id in ids }
+            tracks = remaining
+            scope.launch(Dispatchers.IO) { LibraryCache.save(context, remaining) }
+        }
     }
     val toggleFavorite: () -> Unit = {
         current?.let { t ->
@@ -289,6 +315,96 @@ fun HomeView(
             } else {
                 Toast.makeText(context, "背景图片读取失败", Toast.LENGTH_SHORT).show()
             }
+        }
+    }
+
+    val checkUpdate: () -> Unit = {
+        // 请求和下载进行中忽略重复点击；已经发现版本时弹窗本身会占住界面。
+        if (updateState !is UpdateUiState.Checking &&
+            updateState !is UpdateUiState.Downloading
+        ) {
+            updateState = UpdateUiState.Checking
+            scope.launch {
+                AppUpdate.fetchLatest().fold(
+                    onSuccess = { info ->
+                        if (AppUpdate.isNewerVersion(info.version, BuildConfig.VERSION_NAME)) {
+                            updateState = UpdateUiState.Available(info, manual = true)
+                        } else {
+                            updateState = UpdateUiState.Idle
+                            Toast.makeText(
+                                context,
+                                "已是最新版本 v${BuildConfig.VERSION_NAME}",
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                        }
+                    },
+                    onFailure = { error ->
+                        updateState = UpdateUiState.Idle
+                        Toast.makeText(
+                            context,
+                            "检查更新失败：${error.message ?: "请检查网络"}",
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    },
+                )
+            }
+        }
+    }
+
+    val downloadUpdate: (UpdateInfo) -> Unit = { info ->
+        if (updateState !is UpdateUiState.Downloading) {
+            updateState = UpdateUiState.Downloading(info, 0f)
+            scope.launch {
+                AppUpdate.download(context, info) { fraction ->
+                    // 下载在 IO 线程回调进度；Compose 状态只能切回主线程写。
+                    updateScope.launch(Dispatchers.Main.immediate) {
+                        if (updateState is UpdateUiState.Downloading) {
+                            updateState = UpdateUiState.Downloading(info, fraction)
+                        }
+                    }
+                }.fold(
+                    onSuccess = { file ->
+                        updateState = UpdateUiState.Ready(info, file)
+                    },
+                    onFailure = { error ->
+                        updateState = UpdateUiState.Idle
+                        Toast.makeText(
+                            context,
+                            "下载失败：${error.message ?: "请稍后重试"}",
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    },
+                )
+            }
+        }
+    }
+
+    val installUpdate: () -> Unit = {
+        val ready = updateState as? UpdateUiState.Ready
+        if (ready != null) {
+            when (val result = AppUpdate.install(context, ready.file)) {
+                InstallResult.Started -> updateState = UpdateUiState.Idle
+                InstallResult.NeedsPermission -> Toast.makeText(
+                    context,
+                    "请允许 MonetPlayer 安装应用，返回后再点安装",
+                    Toast.LENGTH_LONG,
+                ).show()
+                is InstallResult.Failed -> Toast.makeText(
+                    context,
+                    "无法打开安装器：${result.message}",
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }
+        }
+    }
+
+    val openReleasePage: () -> Unit = {
+        runCatching {
+            context.startActivity(
+                Intent(Intent.ACTION_VIEW, Uri.parse(AppUpdate.RELEASES_PAGE))
+            )
+        }.onFailure {
+            Toast.makeText(context, "无法打开浏览器", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -540,6 +656,7 @@ fun HomeView(
                                 currentId = current?.id,
                                 favoriteIds = favoriteIds,
                                 onToggleFavorite = toggleTrackFavorite,
+                                onSetFavorite = setFavoriteBatch,
                                 onPlayTracks = playTracks,
                                 onPlayOnline = { list, idx ->
                                     player.playAll(list, idx)
@@ -547,6 +664,7 @@ fun HomeView(
                                 },
                                 shelfVersion = shelfVersion,
                                 onShelfChanged = { shelfVersion++ },
+                                onRemoveFromLibrary = removeFromLibrary,
                                 onSearch = {
                                     searchOnline = false
                                     tab = HomeTab.SEARCH
@@ -578,7 +696,7 @@ fun HomeView(
                                 appearance = appearance,
                                 songCount = tracks.size,
                                 scanning = scanning,
-                                version = "0.9.4",
+                                version = BuildConfig.VERSION_NAME,
                                 backdropMode = appearance.backdropMode,
                                 backdropCustom = AppBackdrop.exists(context),
                                 onBackdropMode = { mode ->
@@ -592,6 +710,8 @@ fun HomeView(
                                 },
                                 onRescan = rescan,
                                 onImport = { picker.launch(arrayOf("audio/*")) },
+                                onCheckUpdate = checkUpdate,
+                                updateState = updateState,
                                 onRadius = { dp -> scope.launch { settings.setRadius(dp) } },
                                 onSpec2025 = { on -> scope.launch { settings.setSpec2025(on) } },
                                 onDark = { on -> scope.launch { settings.setDark(on) } },
@@ -689,6 +809,7 @@ fun HomeView(
             MonetBottomBar(
                 tab = tab,
                 onSelect = { tab = it },
+                lively = appearance.playerAnimation == PlayerAnimationStyle.LIVELY,
                 modifier = Modifier
                     .align(Alignment.BottomCenter),
             )
@@ -793,6 +914,18 @@ fun HomeView(
                 }
             }
         }
+
+        UpdateDialog(
+            state = updateState,
+            onDismiss = {
+                if (updateState !is UpdateUiState.Downloading) {
+                    updateState = UpdateUiState.Idle
+                }
+            },
+            onDownload = downloadUpdate,
+            onInstall = installUpdate,
+            onOpenRelease = openReleasePage,
+        )
     }
 
     // 沉浸模式：默认随机播放（这个模式里没有模式切换键）

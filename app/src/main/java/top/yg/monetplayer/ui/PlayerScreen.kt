@@ -56,6 +56,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -178,6 +179,10 @@ fun PlayerScreen(
     val startPage = queue.indexOfFirst { it.id == (t?.id ?: -1L) }.let { if (it < 0) 0 else it }
     val idxOf: (Int) -> Int = { page -> Math.floorMod(page, total) }
     val ms = LocalM3Motion.current
+    val lively = playerAnimation == PlayerAnimationStyle.LIVELY
+    // 经典设计保留仓库原有的空间弹簧（带一点回弹）；律动设计的整页翻页
+    // 用临界阻尼，手指松开后稳稳落在目标页。
+    val pagerSpec = if (lively) ms.pagerSpec() else ms.defaultSpatialSpec()
 
     // 沉浸模式默认随机播放；进入播放页时再确保一次（冷启动时控制器可能还没连上）
     LaunchedEffect(immersive) {
@@ -204,7 +209,7 @@ fun PlayerScreen(
     // 手动松手后 Pager 的 snap 也用同一参数，两个入口不会一个快一个慢。
     val pagerFlingBehavior = PagerDefaults.flingBehavior(
         state = pager,
-        snapAnimationSpec = ms.defaultSpatialSpec(),
+        snapAnimationSpec = pagerSpec,
     )
     val latestStart by rememberUpdatedState(startPage)
     val latestSelect by rememberUpdatedState(onSelectIndex)
@@ -224,7 +229,7 @@ fun PlayerScreen(
         var delta = Math.floorMod(startPage - cur, total)
         if (delta > total / 2) delta -= total
         if (!pager.isScrollInProgress) {
-            pager.animateScrollToPage(pager.currentPage + delta, animationSpec = ms.defaultSpatialSpec())
+            pager.animateScrollToPage(pager.currentPage + delta, animationSpec = pagerSpec)
         }
     }
 
@@ -260,7 +265,6 @@ fun PlayerScreen(
     val scheme = rememberSongScheme(shown, useCoverSeed, spec2025)
     val cs = scheme
     val outerDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val lively = playerAnimation == PlayerAnimationStyle.LIVELY
 
     // 律动设计：黑胶进入页面时从封面后滑出，播放时匀速旋转。
     // 角度只写进 graphicsLayer，不触发重组；经典设计完全不创建这些动画。
@@ -657,16 +661,60 @@ fun PlayerScreen(
                         ) {
                             if (lively) {
                                 // 黑胶在封面后面：先画唱片，封面再盖住它的左半边。
+                                // 唱片按 Pager 的“页坐标”平移：当前页随手指走，相邻页从
+                                // 另一侧滑进来。只读取 dragFraction / page 的图层属性，
+                                // 不把每帧偏移写进组合状态。
+                                val pageTrack = queue.getOrNull(idxOf(pager.currentPage)) ?: shown
+                                val neighborPage by remember(pager) {
+                                    derivedStateOf {
+                                        if (pager.currentPageOffsetFraction >= 0f) {
+                                            pager.currentPage + 1
+                                        } else {
+                                            pager.currentPage - 1
+                                        }
+                                    }
+                                }
+                                val neighborTrack = queue.getOrNull(idxOf(neighborPage))
+                                // 停稳时不组合第二张唱片，省掉一层 Canvas / 图片绘制；
+                                // 只有 Pager 真的在动时才补上相邻页的唱片。
+                                val showNeighbor by remember(pager) {
+                                    derivedStateOf {
+                                        pager.isScrollInProgress ||
+                                            pager.currentPageOffsetFraction != 0f
+                                    }
+                                }
                                 VinylDisc(
-                                    track = shown,
+                                    track = pageTrack,
                                     diameter = vinylDiameter,
                                     reveal = { vinylOut.value },
                                     slidePx = vinylSlidePx,
                                     rotation = { vinylAngle.floatValue },
+                                    dragFraction = { -pager.currentPageOffsetFraction },
+                                    pagePx = with(density) { coverSide.toPx() },
                                     modifier = Modifier.graphicsLayer {
                                         alpha = if (flying == null) 1f else 0f
                                     },
                                 )
+                                if (neighborTrack != null && showNeighbor) {
+                                    VinylDisc(
+                                        track = neighborTrack,
+                                        diameter = vinylDiameter,
+                                        reveal = { vinylOut.value },
+                                        slidePx = vinylSlidePx,
+                                        rotation = { vinylAngle.floatValue },
+                                        dragFraction = {
+                                            val offset = pager.currentPageOffsetFraction
+                                            (if (offset >= 0f) 1f else -1f) - offset
+                                        },
+                                        pagePx = with(density) { coverSide.toPx() },
+                                        modifier = Modifier.graphicsLayer {
+                                            alpha = if (flying == null) {
+                                                (kotlin.math.abs(pager.currentPageOffsetFraction) * 2f)
+                                                    .coerceIn(0f, 1f)
+                                            } else 0f
+                                        },
+                                    )
+                                }
                             }
                             Box(
                                 Modifier
@@ -695,7 +743,7 @@ fun PlayerScreen(
                                     modifier = Modifier.fillMaxSize(),
                                     flingBehavior = pagerFlingBehavior,
                                     beyondViewportPageCount = 1,
-                                    userScrollEnabled = full && total > 1,
+                                    userScrollEnabled = total > 1,
                                     key = { idxOf(it) },
                                 ) { page ->
                                     val track = queue.getOrNull(idxOf(page)) ?: return@HorizontalPager

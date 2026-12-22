@@ -7,8 +7,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -19,6 +21,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import top.yg.monetplayer.data.BackdropMode
@@ -68,6 +71,86 @@ object MonetMaterial {
         val bottom = lerp(container, Color.Black, lifted * 0.5f)
         return Brush.verticalGradient(0f to top, 1f to bottom)
     }
+}
+
+/**
+ * 律动模式的悬浮层：阴影比普通 M3 抬升略重，再叠一条上亮下暗的渐变。
+ * 经典模式不使用这些旧版润色，保持仓库 9.4 的平面表面。
+ */
+@Composable
+private fun Modifier.livelyShadow(shape: Shape, elevation: Dp): Modifier {
+    val cs = MaterialTheme.colorScheme
+    val dark = cs.surface.luminance() < 0.5f
+    val factor = when (LocalMotionTier.current) {
+        MotionTier.FULL -> 1f
+        MotionTier.STANDARD -> if (dark) 0.72f else 0.62f
+        MotionTier.IMMERSIVE -> if (dark) 0.46f else 0.36f
+    }
+    return shadow(
+        elevation = elevation * factor * (if (dark) 1.18f else 1f),
+        shape = shape,
+        clip = false,
+        ambientColor = cs.scrim.copy(alpha = if (dark) 0.50f else 0.30f),
+        spotColor = cs.scrim.copy(alpha = if (dark) 0.68f else 0.45f),
+    )
+}
+
+@Composable
+private fun livelySurfaceBrush(base: Color): Brush {
+    val cs = MaterialTheme.colorScheme
+    val dark = cs.surface.luminance() < 0.5f
+    return Brush.verticalGradient(
+        0f to lerp(base, cs.surfaceBright, if (dark) 0.24f else 0.16f),
+        0.55f to base,
+        1f to lerp(base, cs.surfaceDim, if (dark) 0.24f else 0.18f),
+    )
+}
+
+@Composable
+private fun livelyEdgeBrush(): Brush {
+    val cs = MaterialTheme.colorScheme
+    val dark = cs.surface.luminance() < 0.5f
+    return Brush.verticalGradient(
+        listOf(
+            cs.surfaceBright.copy(alpha = if (dark) 1f else 0.85f),
+            cs.surfaceBright.copy(alpha = if (dark) 0.30f else 0.12f),
+            cs.outlineVariant.copy(alpha = if (dark) 0.55f else 0.35f),
+        )
+    )
+}
+
+/**
+ * 律动模式的玻璃/颗粒面板。阴影 + 渐变 + 顶部柔光 + 底部内阴影 + 细边，
+ * 和仓库 9.4 经典的纯色 Surface 分开。
+ */
+@Composable
+fun Modifier.livelyPanel(
+    shape: Shape,
+    elevation: Dp,
+    container: Color,
+    grain: Float = 0.7f,
+): Modifier {
+    val cs = MaterialTheme.colorScheme
+    val dark = cs.surface.luminance() < 0.5f
+    val grainBrush = remember { MonetMaterial.grainBrush(1f) }
+    val highlight = Brush.verticalGradient(
+        0f to Color.White.copy(alpha = if (dark) 0.16f else 0.26f),
+        0.36f to Color.Transparent,
+    )
+    val innerShade = Brush.verticalGradient(
+        0.68f to Color.Transparent,
+        1f to Color.Black.copy(alpha = if (dark) 0.20f else 0.10f),
+    )
+    return livelyShadow(shape, elevation)
+        .clip(shape)
+        .background(livelySurfaceBrush(container), shape)
+        .drawWithContent {
+            drawRect(grainBrush, alpha = grain)
+            drawRect(highlight)
+            drawRect(innerShade)
+            drawContent()
+        }
+        .border(1.dp, livelyEdgeBrush(), shape)
 }
 
 /**

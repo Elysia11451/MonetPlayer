@@ -17,8 +17,8 @@ android {
         // Android 17（API 37）：大屏方向/尺寸调整限制已不能退出，
         // 本地网络、CT、后台音频等目标 37 的行为一起适配。
         targetSdk = 37
-        versionCode = 101
-        versionName = "0.9.4"
+        versionCode = 103
+        versionName = "0.10.1"
     }
 
     androidResources {
@@ -46,6 +46,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     packaging {
@@ -91,4 +92,6 @@ dependencies {
     implementation(libs.media3.database)
     implementation(libs.media3.common)
     implementation(libs.media3.ui)
+
+    testImplementation("junit:junit:4.13.2")
 }

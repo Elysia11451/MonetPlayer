@@ -52,6 +52,7 @@ object RemoteImages {
     fun clearAll() {
         cache.evictAll()
         failed.clear()
+        inFlight.clear()
     }
 
     private fun recentlyFailed(url: String): Boolean {

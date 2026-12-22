@@ -42,6 +42,9 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerDefaults
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PrimaryTabRow
@@ -58,6 +61,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -82,6 +87,8 @@ import top.yg.monetplayer.netease.NeteasePlaylist
 import top.yg.monetplayer.netease.NeteaseSession
 import android.widget.Toast
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
@@ -101,10 +108,12 @@ fun PlaylistsScreen(
     currentId: Long?,
     favoriteIds: List<Long> = emptyList(),
     onToggleFavorite: (Long) -> Unit = {},
+    onSetFavorite: (List<Long>, Boolean) -> Unit = { _, _ -> },
     onPlayTracks: (List<Long>, Int) -> Unit = { _, _ -> },
     onPlayOnline: (List<Track>, Int) -> Unit = { _, _ -> },
     shelfVersion: Int = 0,
     onShelfChanged: () -> Unit = {},
+    onRemoveFromLibrary: (List<Long>) -> Unit = {},
     onSearch: () -> Unit = {},
     tier: MotionTier = MotionTier.FULL,
     modifier: Modifier = Modifier,
@@ -133,18 +142,32 @@ fun PlaylistsScreen(
     var creating by remember { mutableStateOf(false) }
     // 歌单页默认先看网易云歌单；本地歌单放在第二个分段里，不再需要往下翻。
     var source by remember { mutableStateOf(PlaylistSource.ONLINE) }
+    val pagerState = rememberPagerState(
+        initialPage = if (source == PlaylistSource.ONLINE) 0 else 1,
+    ) { 2 }
+    val pagerScope = rememberCoroutineScope()
     val profile by NeteaseSession.profile.collectAsState()
     var onlinePlaylists by remember { mutableStateOf<List<NeteasePlaylist>>(emptyList()) }
     var openedOnline by remember { mutableStateOf<NeteasePlaylist?>(null) }
     val opened = playlists.firstOrNull { it.id == openedId }
     val ms = LocalM3Motion.current
+    val pagerFlingBehavior = PagerDefaults.flingBehavior(
+        state = pagerState,
+        snapAnimationSpec = ms.pagerSpec(),
+    )
     val shift = when (tier) {
         MotionTier.IMMERSIVE -> 12
         MotionTier.STANDARD -> 8
         MotionTier.FULL -> 6
     }
-    val gridState = rememberLazyGridState()
-    val headerState = rememberGridHeaderState(gridState)
+    val onlineGridState = rememberLazyGridState()
+    val localGridState = rememberLazyGridState()
+    val activeGridState = if (source == PlaylistSource.ONLINE) {
+        onlineGridState
+    } else {
+        localGridState
+    }
+    val headerState = rememberGridHeaderState(activeGridState)
     val hideHeader by animateFloatAsState(
         targetValue = if (headerState.hidden) 1f else 0f,
         animationSpec = ms.defaultSpatialSpec(),
@@ -160,6 +183,15 @@ fun PlaylistsScreen(
                 runCatching { NeteaseClient.myPlaylists() }.getOrDefault(emptyList())
             }
         } else emptyList()
+    }
+
+    // 左右滑动与顶部分段互通：滑动停稳后更新当前来源，点分段时平滑翻到对应页。
+    LaunchedEffect(pagerState) {
+        snapshotFlow { pagerState.settledPage }
+            .distinctUntilChanged()
+            .collect { page ->
+                source = if (page == 0) PlaylistSource.ONLINE else PlaylistSource.LOCAL
+            }
     }
 
     BackHandler(enabled = openedOnline != null || opened != null) {
@@ -236,19 +268,32 @@ fun PlaylistsScreen(
                 onAddTracks = if (isDefault) null else ({ addTracksTarget = open }),
                 onRename = if (isDefault) null else ({ renameTarget = open }),
                 onDelete = if (isDefault) null else ({ deleteTarget = open }),
-                onRemoveTracks = if (isDefault) null else ({ ids: List<Long> ->
-                    val removed = ShelfStore.removeFromPlaylist(context, open.id, ids)
-                    if (removed > 0) {
-                        onShelfChanged()
-                        Toast.makeText(context, "已移除 $removed 首", Toast.LENGTH_SHORT).show()
+                removeLabel = if (isDefault) "从曲库移除" else "从歌单移除",
+                onRemoveTracks = if (isDefault) {
+                    { ids: List<Long> ->
+                        if (ids.isNotEmpty()) {
+                            onRemoveFromLibrary(ids)
+                            Toast.makeText(context, "已从曲库移除 ${ids.size} 首", Toast.LENGTH_SHORT)
+                                .show()
+                        }
                     }
-                }),
+                } else {
+                    { ids: List<Long> ->
+                        val removed = ShelfStore.removeFromPlaylist(context, open.id, ids)
+                        if (removed > 0) {
+                            onShelfChanged()
+                            Toast.makeText(context, "已移除 $removed 首", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                },
                 onReorder = if (isDefault) null else ({ ids: List<Long> ->
                     ShelfStore.reorderPlaylist(context, open.id, ids)
                     onShelfChanged()
                 }),
                 favoriteIds = favoriteIds,
                 onToggleFavorite = onToggleFavorite,
+                onSetFavorite = onSetFavorite,
+                onShelfChanged = onShelfChanged,
             )
         } else {
             Box(
@@ -257,18 +302,26 @@ fun PlaylistsScreen(
                     .clipToBounds()
                     .nestedScroll(headerState.connection)
             ) {
-                PlaylistGrid(
-                    playlists = playlists,
-                    tracksById = tracksById,
-                    onlinePlaylists = if (source == PlaylistSource.ONLINE) onlinePlaylists else emptyList(),
-                    showLocal = source == PlaylistSource.LOCAL,
-                    loggedIn = NeteaseSession.isLoggedIn(),
-                    onOpen = { openedId = it },
-                    onOpenOnline = { openedOnline = it },
-                    state = gridState,
-                    topPadding = headerHeight + Space.x1,
+                HorizontalPager(
+                    state = pagerState,
                     modifier = Modifier.fillMaxSize(),
-                )
+                    flingBehavior = pagerFlingBehavior,
+                    key = { it },
+                ) { page ->
+                    val online = page == 0
+                    PlaylistGrid(
+                        playlists = playlists,
+                        tracksById = tracksById,
+                        onlinePlaylists = if (online) onlinePlaylists else emptyList(),
+                        showLocal = !online,
+                        loggedIn = NeteaseSession.isLoggedIn(),
+                        onOpen = { openedId = it },
+                        onOpenOnline = { openedOnline = it },
+                        state = if (online) onlineGridState else localGridState,
+                        topPadding = headerHeight + Space.x1,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
                 // 悬浮头部：标题/新建、搜索与分段都收在这一块里，滚动时整体收起。
                 Box(
                     Modifier
@@ -342,12 +395,18 @@ fun PlaylistsScreen(
                         ) {
                             Tab(
                                 selected = source == PlaylistSource.ONLINE,
-                                onClick = { source = PlaylistSource.ONLINE },
+                                onClick = {
+                                    source = PlaylistSource.ONLINE
+                                    pagerScope.launch { pagerState.animateScrollToPage(0) }
+                                },
                                 text = { Text("网易云") },
                             )
                             Tab(
                                 selected = source == PlaylistSource.LOCAL,
-                                onClick = { source = PlaylistSource.LOCAL },
+                                onClick = {
+                                    source = PlaylistSource.LOCAL
+                                    pagerScope.launch { pagerState.animateScrollToPage(1) }
+                                },
                                 text = { Text("本地") },
                             )
                         }

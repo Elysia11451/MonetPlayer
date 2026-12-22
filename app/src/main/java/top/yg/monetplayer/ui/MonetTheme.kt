@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.ImageBitmap
 import com.materialkolor.PaletteStyle
+import com.materialkolor.dynamicColorScheme
 import com.materialkolor.dynamiccolor.ColorSpec
 import com.materialkolor.ktx.themeColorOrNull
 import com.materialkolor.rememberDynamicColorScheme
@@ -48,6 +49,29 @@ private fun systemMonet(context: Context, dark: Boolean) = runCatching {
     if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
 }.getOrNull()
 
+/**
+ * 律动模式的壁纸动态取色。
+ *
+ * 直接用系统的 Material You 色板时，多数壁纸会被 TonalSpot 压成一层灰绿。
+ * 这里只把系统取出的 primary 当种子，再用 Fidelity 光谱重新推导整套色板。
+ * 经典模式保留 v0.9.4 的直接系统取色，不套这层风格。
+ */
+@Composable
+private fun wallpaperScheme(context: Context, dark: Boolean, spec2025: Boolean): ColorScheme? {
+    val system = remember(dark) { systemMonet(context, dark) } ?: return null
+    return remember(system, dark, spec2025) {
+        runCatching {
+            dynamicColorScheme(
+                seedColor = system.primary,
+                isDark = dark,
+                style = PaletteStyle.Fidelity,
+                specVersion = if (spec2025) ColorSpec.SpecVersion.SPEC_2025
+                else ColorSpec.SpecVersion.SPEC_2021,
+            )
+        }.getOrNull()
+    }
+}
+
 @Composable
 fun MonetTheme(
     appearance: Appearance,
@@ -64,9 +88,15 @@ fun MonetTheme(
     }
     // 三档 token 在主题**外面**就建好：根色板过渡要用它，而它自己的 provider 在主题里面。
     val tokens = rememberM3Motion(appearance.motionTier)
+    val lively = appearance.playerAnimation == PlayerAnimationStyle.LIVELY
 
     val scheme = when {
-        // 1) 壁纸 Monet：只有用户主动打开才走系统取色（默认关）
+        // 1) 壁纸 Monet：只有用户主动打开才走系统取色（默认关）。
+        //    律动模式下再经 Fidelity 重新推导，经典保留原来的直接系统色板。
+        appearance.useWallpaperMonet && lively ->
+            wallpaperScheme(ctx, appearance.dark, appearance.spec2025)
+                ?: coverSeed?.let { coverScheme(it, appearance.dark, appearance.spec2025) }
+                ?: fixedScheme(appearance.dark, appearance.spec2025)
         appearance.useWallpaperMonet -> systemMonet(ctx, appearance.dark)
             ?: coverSeed?.let { coverScheme(it, appearance.dark, appearance.spec2025) }
             ?: fixedScheme(appearance.dark, appearance.spec2025)
@@ -84,7 +114,8 @@ fun MonetTheme(
         // "有颜色的灰"，纯中性灰出来就是用户说的"毛坯"。
         // 再过一层 animatedRoot：明暗切换时整棵树共享同一条颜色过渡。
         // 染色只给 2025：2021 的 neutral 本来就该是干净的米白，混进主色就成了"脏紫底"
-        colorScheme = animatedRoot(scheme, tokens),
+        // 2025 的表面染色属于律动模式的视觉润色，经典保持仓库 9.4 的原始色板。
+        colorScheme = animatedRoot(if (lively && appearance.spec2025) scheme.tinted() else scheme, tokens),
         motionScheme = motion,
         shapes = MonetShapes,
         typography = Typography(),
@@ -174,13 +205,18 @@ private fun coverScheme(seed: Color, dark: Boolean, spec2025: Boolean) =
     )
 
 @Composable
-private fun fixedScheme(dark: Boolean, spec2025: Boolean) = rememberDynamicColorScheme(
-    seedColor = if (spec2025) MONET_FALLBACK else SEED_2021,
-    isDark = dark,
-    style = if (spec2025) PaletteStyle.Fidelity else PaletteStyle.TonalSpot,
-    specVersion = if (spec2025) ColorSpec.SpecVersion.SPEC_2025
-    else ColorSpec.SpecVersion.SPEC_2021,
-)
+private fun fixedScheme(dark: Boolean, spec2025: Boolean): ColorScheme =
+    // 用显式 remember 而不是库里的 rememberDynamicColorScheme：
+    // 曾出现切换 2021/2025 后重新组合仍拿到旧色板的情况，这里按参数强制重算。
+    remember(dark, spec2025) {
+        dynamicColorScheme(
+            seedColor = if (spec2025) MONET_FALLBACK else SEED_2021,
+            isDark = dark,
+            style = if (spec2025) PaletteStyle.Fidelity else PaletteStyle.TonalSpot,
+            specVersion = if (spec2025) ColorSpec.SpecVersion.SPEC_2025
+            else ColorSpec.SpecVersion.SPEC_2021,
+        )
+    }
 
 /**
  * 给表面色上色。

@@ -39,8 +39,10 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
@@ -105,6 +107,7 @@ fun MonetBottomBar(
     tab: HomeTab,
     onSelect: (HomeTab) -> Unit,
     modifier: Modifier = Modifier,
+    lively: Boolean = false,
 ) {
     val haptics = LocalHapticFeedback.current
     val cs = MaterialTheme.colorScheme
@@ -162,21 +165,53 @@ fun MonetBottomBar(
             },
     ) {
         Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(NavBarMetrics.height)
-                // M3E 抬升层：阴影让导航条看起来是浮在内容上方的一层，
-                // 不用玻璃、不做模糊；不同动效档只浅一点，不再突然掉成平面。
-                .shadow(
-                    elevation = if (tier == MotionTier.IMMERSIVE) 2.dp else 3.dp,
-                    shape = NavBarMetrics.shape,
-                    clip = false,
-                    ambientColor = cs.scrim.copy(alpha = 0.22f),
-                    spotColor = cs.scrim.copy(alpha = 0.28f),
-                )
-                .border(1.dp, cs.outlineVariant.copy(alpha = 0.20f), NavBarMetrics.shape)
-                .clip(NavBarMetrics.shape),
-            color = cs.surfaceContainerHigh,
+            modifier = if (lively) {
+                Modifier
+                    .fillMaxWidth()
+                    .height(NavBarMetrics.height)
+                    .livelyPanel(
+                        shape = NavBarMetrics.shape,
+                        elevation = 12.dp,
+                        container = cs.surfaceContainerHigh,
+                        grain = 0.9f,
+                    )
+                    .drawWithContent {
+                        // 律动模式的旧版润色：主题色斜向玻璃反光 + 两侧薄染。
+                        drawRect(
+                            Brush.horizontalGradient(
+                                0f to cs.primary.copy(alpha = 0.10f),
+                                0.5f to Color.Transparent,
+                                1f to cs.tertiary.copy(alpha = 0.10f),
+                            )
+                        )
+                        drawRect(
+                            Brush.linearGradient(
+                                colors = listOf(
+                                    Color.White.copy(alpha = 0.14f),
+                                    Color.White.copy(alpha = 0.02f),
+                                    Color.Transparent,
+                                ),
+                            )
+                        )
+                        drawContent()
+                    }
+            } else {
+                Modifier
+                    .fillMaxWidth()
+                    .height(NavBarMetrics.height)
+                    // M3E 抬升层：阴影让导航条看起来是浮在内容上方的一层，
+                    // 不用玻璃、不做模糊；不同动效档只浅一点，不再突然掉成平面。
+                    .shadow(
+                        elevation = if (tier == MotionTier.IMMERSIVE) 2.dp else 3.dp,
+                        shape = NavBarMetrics.shape,
+                        clip = false,
+                        ambientColor = cs.scrim.copy(alpha = 0.22f),
+                        spotColor = cs.scrim.copy(alpha = 0.28f),
+                    )
+                    .border(1.dp, cs.outlineVariant.copy(alpha = 0.20f), NavBarMetrics.shape)
+                    .clip(NavBarMetrics.shape)
+            },
+            color = if (lively) Color.Transparent else cs.surfaceContainerHigh,
             contentColor = cs.onSurface,
             tonalElevation = 0.dp,
             shadowElevation = 0.dp,

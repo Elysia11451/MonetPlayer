@@ -13,16 +13,19 @@ import java.io.File
  * music_cache 是在线播放缓存。
  */
 object StorageTools {
-    /** 清掉 cacheDir 下的图片、歌词、临时文件，保留音乐缓存。返回释放的字节数。 */
+    /** 清掉图片、歌词、临时文件和外部缓存，保留音乐缓存。返回释放的字节数。 */
     suspend fun clearAppCache(context: Context): Long = withContext(Dispatchers.IO) {
         val musicDir = MusicCache.dir(context)
-        val before = cacheSize(context)
+        val before = appCacheSize(context)
         context.cacheDir.listFiles()?.forEach { f ->
             if (f.absolutePath != musicDir.absolutePath) {
                 runCatching { f.deleteRecursively() }
             }
         }
-        val after = cacheSize(context)
+        context.externalCacheDir?.listFiles()?.forEach { f ->
+            runCatching { f.deleteRecursively() }
+        }
+        val after = appCacheSize(context)
         (before - after).coerceAtLeast(0L)
     }
 
@@ -32,6 +35,15 @@ object StorageTools {
         val after = MusicCache.sizeBytes(context)
         (before - after).coerceAtLeast(0L)
     }
+
+    /** 设置页展示用：应用缓存（含外部缓存）与在线音乐缓存的总占用。 */
+    suspend fun totalCacheSize(context: Context): Long = withContext(Dispatchers.IO) {
+        appCacheSize(context) + MusicCache.sizeBytes(context)
+    }
+
+    /** cacheDir 中除音乐缓存外的占用，加上 externalCacheDir。 */
+    private fun appCacheSize(context: Context): Long =
+        cacheSize(context) + (context.externalCacheDir?.let(::sizeOf) ?: 0L)
 
     /** cacheDir 中除音乐缓存外的占用。 */
     private fun cacheSize(context: Context): Long {
