@@ -28,7 +28,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
@@ -73,6 +75,10 @@ fun MiniPlayer(
     onExpandEnd: (Float) -> Unit,
     onOpen: () -> Unit,
     onPlayPause: () -> Unit,
+    lively: Boolean = false,
+    progress: () -> Float = { 0f },
+    onPrev: () -> Unit = {},
+    onNext: () -> Unit = {},
     modifier: Modifier = Modifier,
     sharedScope: SharedTransitionScope? = null,
     avScope: AnimatedVisibilityScope? = null,
@@ -128,6 +134,10 @@ fun MiniPlayer(
             playing = playing,
             scheme = scheme,
             onPlayPause = onPlayPause,
+            lively = lively,
+            progress = progress,
+            onPrev = onPrev,
+            onNext = onNext,
             coverModifier = coverShared,
             modifier = Modifier.fillMaxSize(),
         )
@@ -190,6 +200,10 @@ fun MiniPlayerSurface(
     playing: Boolean,
     scheme: ColorScheme,
     onPlayPause: () -> Unit,
+    lively: Boolean = false,
+    progress: () -> Float = { 0f },
+    onPrev: () -> Unit = {},
+    onNext: () -> Unit = {},
     modifier: Modifier = Modifier,
     coverModifier: Modifier = Modifier,
 ) {
@@ -242,17 +256,69 @@ fun MiniPlayerSurface(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                // 标准图标按钮（非 filled）：48dp 触控，图标 24dp。
-                Md3eIconButton(
-                    onClick = onPlayPause,
-                    contentDescription = if (playing) "暂停" else "播放",
-                    variant = Md3eVariant.TEXT,
-                    size = 48.dp,
-                    contentColor = cs.onSurface,
-                    icon = { c ->
-                        if (playing) PauseIcon(color = c, size = 24.dp)
-                        else PlayIcon(color = c, size = 24.dp)
-                    },
+                if (lively) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Md3eIconButton(
+                            onClick = onPrev,
+                            contentDescription = "上一首",
+                            variant = Md3eVariant.TEXT,
+                            size = 40.dp,
+                            contentColor = cs.onSurface,
+                            icon = { c -> PrevIcon(color = c, size = 22.dp) },
+                        )
+                        Md3eIconButton(
+                            onClick = onPlayPause,
+                            contentDescription = if (playing) "暂停" else "播放",
+                            variant = Md3eVariant.TEXT,
+                            size = 48.dp,
+                            contentColor = cs.onSurface,
+                            icon = { c ->
+                                if (playing) PauseIcon(color = c, size = 24.dp)
+                                else PlayIcon(color = c, size = 24.dp)
+                            },
+                        )
+                        Md3eIconButton(
+                            onClick = onNext,
+                            contentDescription = "下一首",
+                            variant = Md3eVariant.TEXT,
+                            size = 40.dp,
+                            contentColor = cs.onSurface,
+                            icon = { c -> NextIcon(color = c, size = 22.dp) },
+                        )
+                    }
+                } else {
+                    // 标准图标按钮（非 filled）：48dp 触控，图标 24dp。
+                    Md3eIconButton(
+                        onClick = onPlayPause,
+                        contentDescription = if (playing) "暂停" else "播放",
+                        variant = Md3eVariant.TEXT,
+                        size = 48.dp,
+                        contentColor = cs.onSurface,
+                        icon = { c ->
+                            if (playing) PauseIcon(color = c, size = 24.dp)
+                            else PlayIcon(color = c, size = 24.dp)
+                        },
+                    )
+                }
+            }
+            if (lively) {
+                // 进度在绘制阶段读 lambda，220ms 一次的播放心跳只重画这条细轨，
+                // 不重组整个首页。
+                Box(
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .drawBehind {
+                            drawRect(color = cs.primary.copy(alpha = 0.22f))
+                            drawRect(
+                                color = cs.primary,
+                                size = Size(
+                                    width = size.width * progress().coerceIn(0f, 1f),
+                                    height = size.height,
+                                ),
+                            )
+                        }
                 )
             }
         }

@@ -1,8 +1,13 @@
 package top.yg.monetplayer.ui
 
 import android.Manifest
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
@@ -133,6 +138,7 @@ fun HomeView(
     scope: kotlinx.coroutines.CoroutineScope,
 ) {
     val appearance by settings.appearance.collectAsState(DEFAULT_APPEARANCE)
+    val lively = appearance.playerAnimation == PlayerAnimationStyle.LIVELY
     val librarySort by settings.librarySort.collectAsState(initial = LibrarySort.TITLE)
     // 只订阅"真正影响首页结构"的两项。以前直接 val ui by player.ui.collectAsState()，
     // 播放时每 220ms 一次 positionMs 心跳都会让整个 HomeView（含曲库列表/网格）重组一遍，
@@ -140,10 +146,18 @@ fun HomeView(
     val uiState = player.ui.collectAsState()
     val current by remember { derivedStateOf { uiState.value.current } }
     val isPlaying by remember { derivedStateOf { uiState.value.isPlaying } }
+    val miniProgress: () -> Float = {
+        val u = uiState.value
+        if (u.durationMs > 0L) {
+            (u.positionMs.toFloat() / u.durationMs).coerceIn(0f, 1f)
+        } else 0f
+    }
 
     var tracks by remember { mutableStateOf<List<Track>>(emptyList()) }
     val orderedTracks = remember(tracks, librarySort) { sortTracks(tracks, librarySort) }
     var showPlayer by remember { mutableStateOf(false) }
+    // 律动模式播放页的横屏按钮：通过 Activity 请求传感器横屏，退出播放页时恢复。
+    var landscapeMode by remember { mutableStateOf(false) }
     // 点歌时那一行在屏幕上的位置：播放页从这里长开
     var playOrigin by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
     // 灵动条拖到整屏才打开：这次打开不做淡入，直接与手指展开的最后一帧对接。
@@ -180,6 +194,26 @@ fun HomeView(
     val updateScope = rememberCoroutineScope()
     var lyricUi by remember { mutableStateOf(LyricUi()) }
     val context = LocalContext.current
+    val activity = remember(context) { context.findActivity() }
+    val toggleLandscape: () -> Unit = {
+        // 按当前屏幕实际方向切换，物理横屏时按一下也能真正回到竖屏。
+        val inLandscape = activity?.resources?.configuration?.orientation ==
+            Configuration.ORIENTATION_LANDSCAPE
+        if (inLandscape) {
+            landscapeMode = false
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        } else {
+            landscapeMode = true
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        }
+    }
+    // 播放页关闭时别把横屏留在外面；下次打开按系统自动旋转。
+    LaunchedEffect(showPlayer) {
+        if (!showPlayer && landscapeMode) {
+            landscapeMode = false
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+    }
     var backdropRevision by remember { mutableIntStateOf(0) }
 
     // 当前歌曲的背景与色板在首页阶段就预热，迷你条拉满时直接命中缓存，
@@ -793,6 +827,10 @@ fun HomeView(
                         onExpandEnd = expandEnd,
                         onOpen = { openPlayer(null) },
                         onPlayPause = { player.playPause() },
+                        lively = lively,
+                        progress = miniProgress,
+                        onPrev = { player.prev() },
+                        onNext = { player.next() },
                         // 从迷你条点开时，封面走官方 container transform；
                         // 手指拖开的路径已经自己做了容器形变，不再叠 sharedBounds。
                         sharedScope = if (
@@ -843,6 +881,8 @@ fun HomeView(
                             onToggleFavorite = toggleFavorite,
                             onRemoveQueue = { index -> player.removeQueueItem(index) },
                             onMoveQueue = { from, to -> player.moveQueueItem(from, to) },
+                            landscapeMode = landscapeMode,
+                            onToggleLandscape = toggleLandscape,
                             origin = null,
                             visible = true,
                             sharedScope = null,
@@ -855,6 +895,10 @@ fun HomeView(
                             playing = isPlaying,
                             scheme = miniScheme,
                             onPlayPause = { player.playPause() },
+                            lively = lively,
+                            progress = miniProgress,
+                            onPrev = { player.prev() },
+                            onNext = { player.next() },
                             modifier = Modifier.fillMaxSize(),
                         )
                     },
@@ -903,6 +947,8 @@ fun HomeView(
                                 onToggleFavorite = toggleFavorite,
                                 onRemoveQueue = { index -> player.removeQueueItem(index) },
                                 onMoveQueue = { from, to -> player.moveQueueItem(from, to) },
+                                landscapeMode = landscapeMode,
+                                onToggleLandscape = toggleLandscape,
                                 origin = playOrigin,
                                 visible = showPlayer,
                                 sharedScope = if (playerNoShared) null else this@SharedTransitionLayout,
@@ -1064,6 +1110,8 @@ private fun PlayerHost(
     onToggleFavorite: () -> Unit,
     onRemoveQueue: (Int) -> Unit,
     onMoveQueue: (Int, Int) -> Unit,
+    landscapeMode: Boolean,
+    onToggleLandscape: () -> Unit,
     origin: androidx.compose.ui.geometry.Rect?,
     visible: Boolean,
     sharedScope: androidx.compose.animation.SharedTransitionScope?,
@@ -1094,9 +1142,17 @@ private fun PlayerHost(
         onToggleFavorite = onToggleFavorite,
         onRemoveQueue = onRemoveQueue,
         onMoveQueue = onMoveQueue,
+        landscapeMode = landscapeMode,
+        onToggleLandscape = onToggleLandscape,
         origin = origin,
         visible = visible,
         sharedScope = sharedScope,
         avScope = avScope,
     )
+}
+
+private fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }

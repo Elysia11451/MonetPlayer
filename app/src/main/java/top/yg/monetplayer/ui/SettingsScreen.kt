@@ -109,7 +109,7 @@ fun SettingsScreen(
     onClearBackdrop: () -> Unit = {},
     songCount: Int = 0,
     scanning: Boolean = false,
-    version: String = "0.9.4",
+    version: String = "0.9.5",
     onRescan: () -> Unit = {},
     onImport: () -> Unit = {},
     onCheckUpdate: () -> Unit = {},

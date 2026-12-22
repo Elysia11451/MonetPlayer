@@ -21,6 +21,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.animation.core.animate
 import androidx.compose.foundation.Canvas
@@ -113,6 +114,13 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import android.content.res.Configuration
+import dev.chrisbanes.haze.HazeInput
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
+import dev.chrisbanes.haze.blur.HazeBlurStyle
+import dev.chrisbanes.haze.blur.hazeBlur
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -161,6 +169,8 @@ fun PlayerScreen(
     onToggleFavorite: () -> Unit = {},
     onRemoveQueue: (Int) -> Unit = {},
     onMoveQueue: (Int, Int) -> Unit = { _, _ -> },
+    landscapeMode: Boolean = false,
+    onToggleLandscape: () -> Unit = {},
     origin: Rect? = null,
     visible: Boolean = true,
     sharedScope: SharedTransitionScope? = null,
@@ -168,8 +178,15 @@ fun PlayerScreen(
     modifier: Modifier = Modifier,
 ) {
     val t: Track? = ui.current
-    // 600dp 是 M3 的 medium 断点：平板 / 横屏展开态用左右分栏，手机保持单栏。
-    val tablet = LocalConfiguration.current.screenWidthDp >= 600
+    val lively = playerAnimation == PlayerAnimationStyle.LIVELY
+    val config = LocalConfiguration.current
+    // 600dp 是 M3 的 medium 断点：平板用左右分栏。
+    // 律动模式下手机横屏走紧凑左右栏；经典模式仍保持 v0.9.4 的宽度判断。
+    val wide = config.screenWidthDp >= 600
+    val shortLandscape = lively &&
+        config.orientation == Configuration.ORIENTATION_LANDSCAPE &&
+        config.screenHeightDp < 480
+    val tablet = if (lively) wide && config.screenHeightDp >= 480 else wide
     val full = tier == MotionTier.FULL
     // 沉浸模式：页面只留 封面 / 进度条 / 上一首-播放-下一首
     val immersive = tier == MotionTier.IMMERSIVE
@@ -179,7 +196,8 @@ fun PlayerScreen(
     val startPage = queue.indexOfFirst { it.id == (t?.id ?: -1L) }.let { if (it < 0) 0 else it }
     val idxOf: (Int) -> Int = { page -> Math.floorMod(page, total) }
     val ms = LocalM3Motion.current
-    val lively = playerAnimation == PlayerAnimationStyle.LIVELY
+    // 播放页底栏的高斯模糊：Haze 采样下面的全屏背景。
+    val hazeState = rememberHazeState()
     // 经典设计保留仓库原有的空间弹簧（带一点回弹）；律动设计的整页翻页
     // 用临界阻尼，手指松开后稳稳落在目标页。
     val pagerSpec = if (lively) ms.pagerSpec() else ms.defaultSpatialSpec()
@@ -265,6 +283,12 @@ fun PlayerScreen(
     val scheme = rememberSongScheme(shown, useCoverSeed, spec2025)
     val cs = scheme
     val outerDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val glassStyle = remember(cs.surfaceContainerLowest) {
+        HazeBlurStyle {
+            blurRadius(20.dp)
+            backgroundColor(cs.surfaceContainerLowest.copy(alpha = 0.56f))
+        }
+    }
 
     // 律动设计：黑胶进入页面时从封面后滑出，播放时匀速旋转。
     // 角度只写进 graphicsLayer，不触发重组；经典设计完全不创建这些动画。
@@ -359,6 +383,18 @@ fun PlayerScreen(
     }
 
     val haptics = LocalHapticFeedback.current
+    val prevTrack: () -> Unit = {
+        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        if (ui.positionMs > 2000L) onPrev() else step(-1)
+    }
+    val nextTrack: () -> Unit = {
+        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        step(1)
+    }
+    val playPause: () -> Unit = {
+        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        onPlayPause()
+    }
 
     // 收起不再拖整页。手指拿的是大封面：封面跟着手指向下走，松手过阈值后
     // 专辑页飞回迷你条，并在飞行中转一圈。松手未到阈值用 M3 spatial 弹簧回位。
@@ -383,6 +419,7 @@ fun PlayerScreen(
                 lyricsMinimal = false
                 lyricsMode = false
             }
+            landscapeMode -> onToggleLandscape()
             flying == null -> onBack()
         }
     }
@@ -434,10 +471,17 @@ fun PlayerScreen(
         // 系统返回边缘起手。标准/沉浸档不在这里横滑，保持原尺寸。
         val coverGutter = if (full) Space.x5 else 0.dp
         val tabletPaneWidth = if (tablet) (inner - Space.x6) * 0.46f else inner
-        val coverMax = maxHeight * if (tablet) 0.46f else if (immersive) 0.50f else 0.42f
+        val landscapeLeftWidth = (inner - Space.x6) * 0.40f
+        val coverMax = maxHeight * when {
+            shortLandscape -> 0.66f
+            tablet -> 0.46f
+            immersive -> 0.50f
+            else -> 0.42f
+        }
         // 律动设计的黑胶要从封面右侧滑出，组合宽度约为封面的 1.28 倍。
         val coverSide = if (lively) {
-            minOf((tabletPaneWidth - coverGutter * 2) / 1.28f, coverMax).coerceAtLeast(96.dp)
+            val paneWidth = if (shortLandscape) landscapeLeftWidth else tabletPaneWidth
+            minOf((paneWidth - coverGutter * 2) / 1.28f, coverMax).coerceAtLeast(96.dp)
         } else {
             minOf(tabletPaneWidth - coverGutter * 2, coverMax)
         }
@@ -554,6 +598,7 @@ fun PlayerScreen(
                             translationY = cardTopPx * raw
                             transformOrigin = TransformOrigin(0f, 0f)
                         }
+                        .then(if (lively) Modifier.hazeSource(hazeState) else Modifier)
                 ) {
                     SongBackdrop(
                         backdrop = shownBg,
@@ -612,7 +657,9 @@ fun PlayerScreen(
                     typography = MaterialTheme.typography,
                 ) {
                     val albumPane: @Composable (Modifier) -> Unit = { paneModifier ->
-                    Column(paneModifier) {
+                    // 律动模式的全部按钮已经收进底部玻璃导航条，顶栏只保留歌名/艺人；
+                    // 经典模式继续保留原来的收藏与歌词按钮。
+                    val trackHeader: @Composable () -> Unit = {
                         if (!immersive) {
                             TrackHeader(
                                 track = shown,
@@ -620,26 +667,25 @@ fun PlayerScreen(
                                 error = errorMsg,
                                 enterP = enterP,
                                 trailing = {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        // 收藏是播放页的直接动作：不藏进菜单。
-                                        Md3eIconButton(
-                                            onClick = onToggleFavorite,
-                                            contentDescription = if (favorite) "取消收藏" else "收藏",
-                                            size = 40.dp,
-                                            contentColor = if (favorite) cs.primary else cs.onSurfaceVariant,
-                                            icon = { c ->
-                                                FavoriteIcon(favorite, color = c, size = 24.dp)
-                                            },
-                                        )
-                                        // 平板右侧已经常驻歌词，不再需要切页按钮。
-                                        if (!tablet) {
-                                            // 官方 SmallIconButton：容器 40dp、图标 24dp
+                                    if (!lively) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
                                             Md3eIconButton(
-                                                onClick = { lyricsMode = true },
-                                                contentDescription = "歌词",
+                                                onClick = onToggleFavorite,
+                                                contentDescription = if (favorite) "取消收藏" else "收藏",
                                                 size = 40.dp,
-                                                icon = { c -> LyricsIcon(color = c, size = 24.dp) },
+                                                contentColor = if (favorite) cs.primary else cs.onSurfaceVariant,
+                                                icon = { c ->
+                                                    FavoriteIcon(favorite, color = c, size = 24.dp)
+                                                },
                                             )
+                                            if (!tablet) {
+                                                Md3eIconButton(
+                                                    onClick = { lyricsMode = true },
+                                                    contentDescription = "歌词",
+                                                    size = 40.dp,
+                                                    icon = { c -> LyricsIcon(color = c, size = 24.dp) },
+                                                )
+                                            }
                                         }
                                     }
                                 },
@@ -648,13 +694,12 @@ fun PlayerScreen(
                             // 沉浸模式不显示标题栏：返回用系统返回手势，歌词点封面进入
                             Spacer(Modifier.height(Space.x2))
                         }
-
-                        Spacer(Modifier.weight(1f))
-
-                        // 封面层：pager 只覆盖封面本体，不再铺满整屏边缘。
-                        // 两侧留白让系统返回手势留在屏幕边缘，不抢封面的横滑。
+                    }
+                    // 封面层：pager 只覆盖封面本体，不再铺满整屏边缘。
+                    // 两侧留白让系统返回手势留在屏幕边缘，不抢封面的横滑。
+                    val coverStage: @Composable (Modifier) -> Unit = { stageModifier ->
                         Box(
-                            Modifier
+                            stageModifier
                                 .fillMaxWidth()
                                 .height(coverSide),
                             contentAlignment = Alignment.Center,
@@ -759,7 +804,7 @@ fun PlayerScreen(
                                         sharedScope = if (flying == null) sharedScope else null,
                                         avScope = if (flying == null) avScope else null,
                                         onClick = {
-                                            if (!tablet) {
+                                            if (!tablet && !shortLandscape) {
                                                 lyricsMinimal = false
                                                 lyricsMode = true
                                             }
@@ -769,64 +814,160 @@ fun PlayerScreen(
                                 }
                             }
                         }
-
-                        if (lively) {
-                            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    }
+                    if (shortLandscape) {
+                        // 律动模式手机横屏：左边封面 + 黑胶 + 律动波形，右边标题、歌词、
+                        // 进度和玻璃底栏。横屏按钮只是切 Activity 方向，内容按真实宽度重排。
+                        Row(paneModifier, verticalAlignment = Alignment.CenterVertically) {
+                            Column(
+                                Modifier.weight(0.40f).fillMaxHeight(),
+                                verticalArrangement = Arrangement.Center,
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                coverStage(Modifier)
+                                Spacer(Modifier.height(Space.x3))
                                 PlayingWaveform(
                                     active = ui.isPlaying,
-                                    modifier = Modifier.fillMaxWidth(0.86f).height(24.dp),
+                                    modifier = Modifier.fillMaxWidth(0.9f).height(20.dp),
                                 )
                             }
+                            Spacer(Modifier.width(Space.x6))
+                            Column(Modifier.weight(0.60f).fillMaxHeight()) {
+                                trackHeader()
+                                Box(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .weight(1f)
+                                ) {
+                                    LyricsRail(
+                                        ui = lyricUi,
+                                        tier = tier,
+                                        positionMs = ui.positionMs,
+                                        playing = ui.isPlaying,
+                                        karaoke = lyricKaraoke,
+                                        onSeekLine = onSeek,
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
+                                }
+                                SeekBlock(
+                                    progress = progress,
+                                    ui = ui,
+                                    onSeek = onSeek,
+                                    enterP = enterP,
+                                    delay = 0.34f,
+                                    lively = lively,
+                                    seekBarStyle = seekBarStyle,
+                                )
+                                Spacer(Modifier.height(Space.x2))
+                                PlayerGlassDock(
+                                    ui = ui,
+                                    showExtras = !immersive,
+                                    landscape = true,
+                                    onToggleLandscape = onToggleLandscape,
+                                    onPrev = prevTrack,
+                                    onNext = nextTrack,
+                                    onPlayPause = playPause,
+                                    onOpenQueue = { showQueue = true },
+                                    onSetMode = onSetPlayMode,
+                                    favorite = favorite,
+                                    onToggleFavorite = onToggleFavorite,
+                                    onLyrics = {
+                                        lyricsMinimal = false
+                                        lyricsMode = true
+                                    },
+                                    lyricsActive = false,
+                                    enterP = enterP,
+                                    delay = 0.50f,
+                                    hazeState = hazeState,
+                                    glassStyle = glassStyle,
+                                )
+                                Spacer(Modifier.height(Space.x1))
+                            }
                         }
+                    } else {
+                        Column(paneModifier) {
+                            trackHeader()
 
-                        Spacer(Modifier.weight(1f))
+                            Spacer(Modifier.weight(1f))
 
-                        SeekBlock(
-                            progress = progress,
-                            ui = ui,
-                            onSeek = onSeek,
-                            enterP = enterP,
-                            delay = 0.34f,
-                            lively = lively,
-                            seekBarStyle = seekBarStyle,
-                        )
+                            coverStage(Modifier)
 
-                        Spacer(Modifier.height(Space.x3))
+                            if (lively) {
+                                // “律动条”整体向下调一点：和封面之间留出呼吸距离。
+                                Spacer(Modifier.height(Space.x3))
+                                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                    PlayingWaveform(
+                                        active = ui.isPlaying,
+                                        modifier = Modifier.fillMaxWidth(0.86f).height(24.dp),
+                                    )
+                                }
+                            }
 
-                        TransportRow(
-                            ui = ui,
-                            full = full,
-                            enterP = enterP,
-                            onPrev = {
-                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                if (ui.positionMs > 2000L) onPrev() else step(-1)
-                            },
-                            onNext = {
-                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                step(1)
-                            },
-                            onPlayPause = {
-                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                onPlayPause()
-                            },
-                            compact = false,
-                            delay = 0.44f,
-                        )
+                            Spacer(Modifier.weight(1f))
 
-                        Spacer(Modifier.height(Space.x4))
-
-                        // 沉浸模式：只留上一首 / 播放 / 下一首三键 + 进度条
-                        if (!immersive) {
-                            PlayerBottomBar(
+                            SeekBlock(
+                                progress = progress,
                                 ui = ui,
-                                onOpenQueue = { showQueue = true },
-                                onSetMode = onSetPlayMode,
+                                onSeek = onSeek,
                                 enterP = enterP,
-                                delay = 0.50f,
+                                delay = 0.34f,
+                                lively = lively,
+                                seekBarStyle = seekBarStyle,
                             )
-                        }
 
-                        Spacer(Modifier.height(Space.x4))
+                            if (lively) {
+                                Spacer(Modifier.height(Space.x2))
+                                PlayerGlassDock(
+                                    ui = ui,
+                                    showExtras = !immersive,
+                                    landscape = landscapeMode,
+                                    onToggleLandscape = onToggleLandscape,
+                                    onPrev = prevTrack,
+                                    onNext = nextTrack,
+                                    onPlayPause = playPause,
+                                    onOpenQueue = { showQueue = true },
+                                    onSetMode = onSetPlayMode,
+                                    favorite = favorite,
+                                    onToggleFavorite = onToggleFavorite,
+                                    onLyrics = if (tablet) null else {
+                                        {
+                                            lyricsMinimal = false
+                                            lyricsMode = true
+                                        }
+                                    },
+                                    lyricsActive = false,
+                                    enterP = enterP,
+                                    delay = 0.50f,
+                                    hazeState = hazeState,
+                                    glassStyle = glassStyle,
+                                )
+                                // 底栏整体再往下靠一点，留白比经典模式更小。
+                                Spacer(Modifier.height(Space.x1))
+                            } else {
+                                Spacer(Modifier.height(Space.x3))
+                                TransportRow(
+                                    ui = ui,
+                                    full = full,
+                                    enterP = enterP,
+                                    onPrev = prevTrack,
+                                    onNext = nextTrack,
+                                    onPlayPause = playPause,
+                                    compact = false,
+                                    delay = 0.44f,
+                                )
+                                Spacer(Modifier.height(Space.x4))
+                                if (!immersive) {
+                                    PlayerBottomBar(
+                                        ui = ui,
+                                        onOpenQueue = { showQueue = true },
+                                        onSetMode = onSetPlayMode,
+                                        enterP = enterP,
+                                        delay = 0.50f,
+                                    )
+                                }
+                                Spacer(Modifier.height(Space.x4))
+                            }
+                        }
                     }
                     }
                     if (tablet) {
@@ -972,27 +1113,43 @@ fun PlayerScreen(
 
                                 Spacer(Modifier.height(Space.x2))
 
-                                TransportRow(
-                                    ui = ui,
-                                    full = full,
-                                    enterP = { 1f },
-                                    onPrev = {
-                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        if (ui.positionMs > 2000L) onPrev() else step(-1)
-                                    },
-                                    onNext = {
-                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        step(1)
-                                    },
-                                    onPlayPause = {
-                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        onPlayPause()
-                                    },
-                                    compact = true,
-                                    delay = 0f,
-                                )
-
-                                Spacer(Modifier.height(Space.x4))
+                                if (lively) {
+                                    PlayerGlassDock(
+                                        ui = ui,
+                                        showExtras = !immersive,
+                                        landscape = landscapeMode,
+                                        onToggleLandscape = onToggleLandscape,
+                                        onPrev = prevTrack,
+                                        onNext = nextTrack,
+                                        onPlayPause = playPause,
+                                        onOpenQueue = { showQueue = true },
+                                        onSetMode = onSetPlayMode,
+                                        favorite = favorite,
+                                        onToggleFavorite = onToggleFavorite,
+                                        onLyrics = {
+                                            lyricsMinimal = false
+                                            lyricsMode = false
+                                        },
+                                        lyricsActive = true,
+                                        enterP = { 1f },
+                                        delay = 0f,
+                                        hazeState = hazeState,
+                                        glassStyle = glassStyle,
+                                    )
+                                    Spacer(Modifier.height(Space.x1))
+                                } else {
+                                    TransportRow(
+                                        ui = ui,
+                                        full = full,
+                                        enterP = { 1f },
+                                        onPrev = prevTrack,
+                                        onNext = nextTrack,
+                                        onPlayPause = playPause,
+                                        compact = true,
+                                        delay = 0f,
+                                    )
+                                    Spacer(Modifier.height(Space.x4))
+                                }
                             }
                         }
                     }
@@ -1547,6 +1704,214 @@ private fun PlayerSeekTrack(
                 center = Offset(x, cy),
                 style = Stroke(width = 1.5.dp.toPx()),
             )
+        }
+    }
+}
+
+@Composable
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+private fun PlayerGlassDock(
+    ui: PlaybackUi,
+    showExtras: Boolean,
+    landscape: Boolean,
+    onToggleLandscape: () -> Unit,
+    onPrev: () -> Unit,
+    onNext: () -> Unit,
+    onPlayPause: () -> Unit,
+    onOpenQueue: () -> Unit,
+    onSetMode: (Int) -> Unit,
+    favorite: Boolean,
+    onToggleFavorite: () -> Unit,
+    onLyrics: (() -> Unit)?,
+    lyricsActive: Boolean,
+    enterP: () -> Float,
+    delay: Float,
+    hazeState: HazeState,
+    glassStyle: HazeBlurStyle,
+) {
+    val cs = MaterialTheme.colorScheme
+    val ms = LocalM3Motion.current
+    val mode = ui.playMode
+    val modeLabel = when (mode) {
+        1 -> "随机播放"
+        2 -> "单曲循环"
+        else -> "顺序播放"
+    }
+    BoxWithConstraints(
+        Modifier
+            .fillMaxWidth()
+            .flyIn(enterP, delay = delay, dy = 80.dp)
+    ) {
+        val narrow = maxWidth < 300.dp
+        val dense = narrow || maxWidth < 350.dp
+        // Md3eIconButton 按 size 选择 M3E 的容器档，这里给最紧凑档留出
+        // 8 个按钮并排的空间；横屏 / 平板空间足够时再放大。
+        val side = if (dense) 34.dp else 40.dp
+        val playSide = if (dense) 48.dp else 56.dp
+        val shape = capsuleShape()
+
+        val favoriteButton: @Composable () -> Unit = {
+            Md3eIconButton(
+                onClick = onToggleFavorite,
+                contentDescription = if (favorite) "取消收藏" else "收藏",
+                variant = Md3eVariant.TEXT,
+                size = side,
+                contentColor = if (favorite) cs.primary else null,
+                icon = { c -> FavoriteIcon(favorite, color = c, size = 22.dp) },
+            )
+        }
+        val lyricsButton: @Composable () -> Unit = {
+            if (onLyrics != null) {
+                Md3eIconButton(
+                    onClick = onLyrics,
+                    contentDescription = if (lyricsActive) "返回封面" else "歌词",
+                    variant = Md3eVariant.TEXT,
+                    size = side,
+                    contentColor = if (lyricsActive) cs.primary else null,
+                    icon = { c -> LyricsIcon(color = c, size = 22.dp) },
+                )
+            }
+        }
+        val modeButton: @Composable () -> Unit = {
+            Md3eIconButton(
+                onClick = { onSetMode((mode + 1) % 3) },
+                contentDescription = "播放方式：$modeLabel",
+                variant = Md3eVariant.TEXT,
+                size = side,
+                icon = { c ->
+                    when (mode) {
+                        1 -> ShuffleIcon(color = c, size = 22.dp)
+                        2 -> RepeatIcon(one = true, color = c, size = 22.dp)
+                        else -> SequentialIcon(color = c, size = 22.dp)
+                    }
+                },
+            )
+        }
+        val queueButton: @Composable () -> Unit = {
+            Md3eIconButton(
+                onClick = onOpenQueue,
+                contentDescription = "播放队列",
+                variant = Md3eVariant.TEXT,
+                size = side,
+                icon = { c -> QueueIcon(color = c, size = 22.dp) },
+            )
+        }
+        val landscapeButton: @Composable () -> Unit = {
+            Md3eIconButton(
+                onClick = onToggleLandscape,
+                contentDescription = if (landscape) "退出横屏" else "横屏播放",
+                variant = Md3eVariant.TEXT,
+                size = side,
+                contentColor = if (landscape) cs.primary else null,
+                icon = { c -> ScreenRotationIcon(color = c, size = 22.dp) },
+            )
+        }
+        val playButton: @Composable () -> Unit = {
+            Md3eIconButton(
+                onClick = onPlayPause,
+                contentDescription = if (ui.isPlaying) "暂停" else "播放",
+                variant = Md3eVariant.FILLED,
+                size = playSide,
+                icon = { c ->
+                    AnimatedContent(
+                        targetState = ui.isPlaying,
+                        transitionSpec = {
+                            (scaleIn(ms.defaultSpatialSpec(), initialScale = 0.55f) +
+                                fadeIn(ms.fastEffectsSpec()))
+                                .togetherWith(
+                                    scaleOut(ms.defaultSpatialSpec(), targetScale = 0.55f) +
+                                        fadeOut(ms.fastEffectsSpec())
+                                )
+                        },
+                        label = "dock-playpause",
+                    ) { playing ->
+                        if (playing) PauseIcon(color = c, size = if (dense) 24.dp else 28.dp)
+                        else PlayIcon(color = c, size = if (dense) 26.dp else 30.dp)
+                    }
+                },
+            )
+        }
+        val prevButton: @Composable () -> Unit = {
+            Md3eIconButton(
+                onClick = onPrev,
+                contentDescription = "上一首",
+                variant = Md3eVariant.TEXT,
+                size = side,
+                icon = { c -> PrevIcon(color = c, size = 22.dp) },
+            )
+        }
+        val nextButton: @Composable () -> Unit = {
+            Md3eIconButton(
+                onClick = onNext,
+                contentDescription = "下一首",
+                variant = Md3eVariant.TEXT,
+                size = side,
+                icon = { c -> NextIcon(color = c, size = 22.dp) },
+            )
+        }
+
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .clip(shape)
+                .hazeBlur(input = HazeInput.Sources(hazeState), style = glassStyle)
+                .border(
+                    width = 1.dp,
+                    brush = Brush.verticalGradient(
+                        listOf(
+                            Color.White.copy(alpha = 0.24f),
+                            Color.White.copy(alpha = 0.04f),
+                        )
+                    ),
+                    shape = shape,
+                )
+                .padding(horizontal = Space.x1, vertical = Space.x2),
+        ) {
+            if (narrow && showExtras) {
+                Column(
+                    Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(Space.x1),
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(Space.x2),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        favoriteButton()
+                        lyricsButton()
+                        modeButton()
+                        queueButton()
+                        landscapeButton()
+                    }
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(Space.x2),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        prevButton()
+                        playButton()
+                        nextButton()
+                    }
+                }
+            } else {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (showExtras) {
+                        favoriteButton()
+                        lyricsButton()
+                        modeButton()
+                    }
+                    prevButton()
+                    playButton()
+                    nextButton()
+                    if (showExtras) {
+                        queueButton()
+                        landscapeButton()
+                    }
+                }
+            }
         }
     }
 }
