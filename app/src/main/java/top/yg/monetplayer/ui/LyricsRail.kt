@@ -95,23 +95,14 @@ fun LyricsRail(
     playing: Boolean = false,
     /** true = 逐字歌词引擎（Accompanist Lyrics UI）；false = 旧版逐行渲染。 */
     karaoke: Boolean = false,
-    /**
-     * 律动模式专用：让文字更醒目。
-     *
-     * 只影响库不可用时（未同步 / 关闭逐字 / 纯文本）的降级渲染；逐字歌词仍统一
-     * 使用 Accompanist Lyrics UI，其滚动与跟随效果在经典、律动两种模式下保持一致。
-     */
-    prominent: Boolean = false,
 ) {
     val lines = ui.lyric.lines
     if (lines.isEmpty()) {
         Box(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             Text(
                 "暂无歌词",
-                fontSize = if (prominent) 16.sp else 14.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(
-                    alpha = if (prominent) 0.88f else 0.7f
-                ),
+                fontSize = 14.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
             )
         }
         return
@@ -131,19 +122,14 @@ fun LyricsRail(
         return
     }
     if (!ui.hasSynced) {
-        PlainLyric(lines, modifier, prominent)
+        PlainLyric(lines, modifier)
         return
     }
 
     val calm = tier == MotionTier.IMMERSIVE
     val state = rememberLazyListState()
     val active = ui.activeIndex.coerceIn(0, lines.lastIndex)
-    // 灵动档的歌词直接使用正文主色，不再用弱化的 onSurfaceVariant。
-    val dim = if (prominent) {
-        MaterialTheme.colorScheme.onSurface
-    } else {
-        MaterialTheme.colorScheme.onSurfaceVariant
-    }
+    val dim = MaterialTheme.colorScheme.onSurfaceVariant
     // 播放进度每 220ms 变一次。做成 State 往下一层传，真正读它的是绘制阶段的
     // lambda —— 这样心跳不会把整条歌词链重组一遍（之前就是这么卡住的）。
     val now = rememberUpdatedState(positionMs)
@@ -172,7 +158,6 @@ fun LyricsRail(
                     animate = !calm,
                     tier = tier,
                     dim = dim,
-                    prominent = prominent,
                     now = now,
                     end = lines.getOrNull(i + 1)?.timeMs?.takeIf { it > (line.timeMs ?: 0L) }
                         ?: ((line.timeMs ?: 0L) + 4200L),
@@ -215,32 +200,23 @@ private fun LyricRow(
     animate: Boolean,
     tier: MotionTier,
     dim: Color,
-    prominent: Boolean,
     now: State<Long>,
     end: Long,
     onClick: () -> Unit,
 ) {
     val ms = LocalM3Motion.current
     val full = tier == MotionTier.FULL
-    val big = when {
-        prominent -> 26f
-        full -> 24f
-        else -> 21f
-    }
-    val small = when {
-        prominent -> 17f
-        full -> 15f
-        else -> 16f
-    }
+    val big = if (full) 24f else 21f
+    val small = if (full) 15f else 16f
     val idleScale = when (tier) {
-        MotionTier.FULL -> if (prominent) 0.94f else 0.88f
+        MotionTier.FULL -> 0.88f
         MotionTier.STANDARD -> 0.96f
         MotionTier.IMMERSIVE -> 1f
     }
     val idleAlpha = when (tier) {
-        MotionTier.FULL -> if (prominent) 0.64f else 0.36f
-        MotionTier.STANDARD -> if (prominent) 0.68f else 0.52f
-        MotionTier.IMMERSIVE -> if (prominent) 0.74f else 0.62f
+        MotionTier.FULL -> 0.36f
+        MotionTier.STANDARD -> 0.52f
+        MotionTier.IMMERSIVE -> 0.62f
     }
     // 字号是"空间"：当前行是大字，换行时用同一支弹簧长过去。
     // 字重是离散量（十档），插值出来的中间值没有意义，所以只切不插。
@@ -282,13 +258,7 @@ private fun LyricRow(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         if (progress != null) {
-            CharsLine(
-                line = line,
-                sizeSp = size,
-                progress = progress,
-                onClick = onClick,
-                prominent = prominent,
-            )
+            CharsLine(line = line, sizeSp = size, progress = progress, onClick = onClick)
         } else {
             Text(
                 text = line.text,
@@ -309,13 +279,7 @@ private fun LyricRow(
                 text = tr,
                 fontSize = 13.sp,
                 lineHeight = 18.sp,
-                color = dim.copy(
-                    alpha = if (prominent) {
-                        if (active) 0.86f else 0.58f
-                    } else {
-                        if (active) 0.72f else 0.42f
-                    }
-                ),
+                color = dim.copy(alpha = if (active) 0.72f else 0.42f),
                 textAlign = TextAlign.Center,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -327,8 +291,7 @@ private fun LyricRow(
 
 /** 只有纯文本歌词时的降级：正常滚动列表，不装同步。 */
 @Composable
-private fun PlainLyric(lines: List<LyricLine>, modifier: Modifier, prominent: Boolean) {
-    val cs = MaterialTheme.colorScheme
+private fun PlainLyric(lines: List<LyricLine>, modifier: Modifier) {
     LazyColumn(
         modifier = modifier.fillMaxWidth(),
         contentPadding = PaddingValues(start = Space.x4, end = Space.x4, top = 8.dp, bottom = 8.dp),
@@ -338,14 +301,14 @@ private fun PlainLyric(lines: List<LyricLine>, modifier: Modifier, prominent: Bo
                 Text(
                     lines[i].text,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = if (prominent) cs.onSurface else cs.onSurfaceVariant,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(vertical = 5.dp),
                 )
                 lines[i].translation?.takeIf { it.isNotBlank() }?.let {
                     Text(
                         it,
                         style = MaterialTheme.typography.bodySmall,
-                        color = cs.onSurfaceVariant.copy(alpha = if (prominent) 0.8f else 0.6f),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
                     )
                 }
             }
@@ -401,13 +364,12 @@ private fun CharsLine(
     sizeSp: Float,
     progress: () -> Float,
     onClick: () -> Unit,
-    prominent: Boolean,
 ) {
     val cs = MaterialTheme.colorScheme
     val style = MaterialTheme.typography.headlineSmallEmphasized.copy(
         fontSize = sizeSp.sp,
         lineHeight = (sizeSp * 1.34f).sp,
-        fontWeight = if (prominent) FontWeight.Bold else FontWeight.SemiBold,
+        fontWeight = FontWeight.SemiBold,
     )
     // 已唱那层是静态渐变，每帧只换裁剪位置，"流光"不花一帧布局
     val sung = remember(cs.primary, cs.tertiary) {
@@ -429,9 +391,7 @@ private fun CharsLine(
             Text(
                 text = line.text,
                 style = style,
-                // 未唱到的部分不再只留 26% 的残影；灵动档提高到 60%，
-                // 这样没唱到整行也能看清，唱到的部分再用渐变覆盖上去。
-                color = cs.onSurface.copy(alpha = if (prominent) 0.60f else 0.26f),
+                color = cs.onSurface.copy(alpha = 0.26f),
                 textAlign = TextAlign.Center,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,

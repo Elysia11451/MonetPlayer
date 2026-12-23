@@ -1,5 +1,6 @@
 package top.yg.monetplayer.ui
 
+import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -180,8 +181,11 @@ fun PlayerScreen(
     val t: Track? = ui.current
     val lively = playerAnimation == PlayerAnimationStyle.LIVELY
     val config = LocalConfiguration.current
-    // 600dp 是 M3 的 medium 断点：平板和手机横屏都用左右分栏（v0.9.4 的效果）。
+    // 600dp 是 M3 的 medium 断点：经典模式的平板/手机横屏用 v0.9.4 的左右分栏。
     val tablet = config.screenWidthDp >= 600
+    // 律动模式横屏：左边封面 + 左下方律动条，右边歌词 + 右下方玻璃导航条。
+    val livelyLandscape = lively &&
+        config.orientation == Configuration.ORIENTATION_LANDSCAPE
     val full = tier == MotionTier.FULL
     // 沉浸模式：页面只留 封面 / 进度条 / 上一首-播放-下一首
     val immersive = tier == MotionTier.IMMERSIVE
@@ -414,7 +418,7 @@ fun PlayerScreen(
     BackHandler(enabled = visible) {
         MonetTrace.log("player:back lyrics=$lyricsMode flying=${flying != null}")
         when {
-            lyricsMode && !tablet -> {
+            lyricsMode && (!tablet || livelyLandscape) -> {
                 lyricsMinimal = false
                 lyricsMode = false
             }
@@ -450,8 +454,8 @@ fun PlayerScreen(
             errorMsg = null
         }
     }
-    LaunchedEffect(tablet) {
-        if (tablet) {
+    LaunchedEffect(tablet, livelyLandscape) {
+        if (tablet || livelyLandscape) {
             lyricsMode = false
             lyricsMinimal = false
         }
@@ -470,14 +474,17 @@ fun PlayerScreen(
         // 系统返回边缘起手。标准/沉浸档不在这里横滑，保持原尺寸。
         val coverGutter = if (full) Space.x5 else 0.dp
         val tabletPaneWidth = if (tablet) (inner - Space.x6) * 0.46f else inner
+        val landscapeLeftWidth = (inner - Space.x6) * 0.40f
         val coverMax = maxHeight * when {
+            livelyLandscape -> 0.66f
             tablet -> 0.46f
             immersive -> 0.50f
             else -> 0.42f
         }
         // 律动设计的黑胶要从封面右侧滑出，组合宽度约为封面的 1.28 倍。
         val coverSide = if (lively) {
-            minOf((tabletPaneWidth - coverGutter * 2) / 1.28f, coverMax).coerceAtLeast(96.dp)
+            val paneWidth = if (livelyLandscape) landscapeLeftWidth else tabletPaneWidth
+            minOf((paneWidth - coverGutter * 2) / 1.28f, coverMax).coerceAtLeast(96.dp)
         } else {
             minOf(tabletPaneWidth - coverGutter * 2, coverMax)
         }
@@ -628,7 +635,7 @@ fun PlayerScreen(
         ) {
         AnimatedContent(
             // 平板始终是左右两栏：左封面、右歌词；手机才在专辑页/歌词页之间切换。
-            targetState = !tablet && lyricsMode,
+            targetState = lyricsMode && (!tablet || livelyLandscape),
             transitionSpec = {
                 if (targetState) {
                     // 进歌词：透明度走 effects，位移走 spatial；同屏进出不做缩放
@@ -800,7 +807,7 @@ fun PlayerScreen(
                                         sharedScope = if (flying == null) sharedScope else null,
                                         avScope = if (flying == null) avScope else null,
                                         onClick = {
-                                            if (!tablet) {
+                                            if (!tablet && !livelyLandscape) {
                                                 lyricsMinimal = false
                                                 lyricsMode = true
                                             }
@@ -811,6 +818,81 @@ fun PlayerScreen(
                             }
                         }
                     }
+                    if (livelyLandscape) {
+                        // 律动横屏：左边封面 + 左下方律动条，右边歌词 + 右下方玻璃导航条。
+                        Row(paneModifier) {
+                            Column(
+                                Modifier.weight(0.40f).fillMaxHeight(),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                Spacer(Modifier.weight(1f))
+                                coverStage(Modifier)
+                                Spacer(Modifier.weight(1f))
+                                Box(
+                                    Modifier.fillMaxWidth(),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    PlayingWaveform(
+                                        active = ui.isPlaying,
+                                        modifier = Modifier.fillMaxWidth(0.86f).height(20.dp),
+                                    )
+                                }
+                                Spacer(Modifier.height(Space.x2))
+                            }
+                            Spacer(Modifier.width(Space.x6))
+                            Column(Modifier.weight(0.60f).fillMaxHeight()) {
+                                trackHeader()
+                                Box(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .weight(1f)
+                                ) {
+                                    LyricsRail(
+                                        ui = lyricUi,
+                                        tier = tier,
+                                        positionMs = ui.positionMs,
+                                        playing = ui.isPlaying,
+                                        karaoke = lyricKaraoke,
+                                        onSeekLine = onSeek,
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
+                                }
+                                SeekBlock(
+                                    progress = progress,
+                                    ui = ui,
+                                    onSeek = onSeek,
+                                    enterP = enterP,
+                                    delay = 0.34f,
+                                    lively = lively,
+                                    seekBarStyle = seekBarStyle,
+                                )
+                                Spacer(Modifier.height(Space.x2))
+                                PlayerGlassDock(
+                                    ui = ui,
+                                    showExtras = !immersive,
+                                    landscape = true,
+                                    onToggleLandscape = onToggleLandscape,
+                                    onPrev = prevTrack,
+                                    onNext = nextTrack,
+                                    onPlayPause = playPause,
+                                    onOpenQueue = { showQueue = true },
+                                    onSetMode = onSetPlayMode,
+                                    favorite = favorite,
+                                    onToggleFavorite = onToggleFavorite,
+                                    onLyrics = {
+                                        lyricsMinimal = false
+                                        lyricsMode = true
+                                    },
+                                    lyricsActive = false,
+                                    enterP = enterP,
+                                    delay = 0.50f,
+                                    hazeState = hazeState,
+                                    glassStyle = glassStyle,
+                                )
+                                Spacer(Modifier.height(Space.x1))
+                            }
+                        }
+                    } else {
                     Column(paneModifier) {
                         trackHeader()
 
@@ -895,7 +977,8 @@ fun PlayerScreen(
                         }
                         }
                     }
-                    if (tablet) {
+                    }
+                    if (tablet && !livelyLandscape) {
                         Row(
                             Modifier
                                 .fillMaxSize()
@@ -908,7 +991,6 @@ fun PlayerScreen(
                                 Modifier
                                     .weight(0.54f)
                                     .fillMaxHeight()
-                                    .lyricsScrim(lively)
                             ) {
                                 LyricsRail(
                                     ui = lyricUi,
@@ -916,7 +998,6 @@ fun PlayerScreen(
                                     positionMs = ui.positionMs,
                                     playing = ui.isPlaying,
                                     karaoke = lyricKaraoke,
-                                    prominent = lively,
                                     onSeekLine = onSeek,
                                     modifier = Modifier.fillMaxSize(),
                                 )
@@ -1003,7 +1084,6 @@ fun PlayerScreen(
                             Modifier
                                 .fillMaxWidth()
                                 .weight(1f)
-                                .lyricsScrim(lively)
                                 .onLyricsTap(
                                     scope = scope,
                                     onSingleTap = { lyricsMinimal = !lyricsMinimal },
@@ -1019,7 +1099,6 @@ fun PlayerScreen(
                                 positionMs = ui.positionMs,
                                 playing = ui.isPlaying,
                                 karaoke = lyricKaraoke,
-                                prominent = lively,
                                 onSeekLine = onSeek,
                                 modifier = Modifier.fillMaxSize(),
                             )
@@ -1867,28 +1946,6 @@ private fun PlayerGlassDock(
             }
         }
     }
-}
-
-/**
- * 律动模式歌词区的对比衬底。
- *
- * 不画成一块边缘生硬的卡片，而是只在歌词所在的中段压一层很薄的表面色、
- * 上下渐隐。这样封面背景仍能透出来，当前歌词周围的对比度却明显提高。
- */
-@Composable
-private fun Modifier.lyricsScrim(enabled: Boolean): Modifier {
-    if (!enabled) return this
-    val cs = MaterialTheme.colorScheme
-    val dark = cs.surface.luminance() < 0.5f
-    val middle = cs.surface.copy(alpha = if (dark) 0.58f else 0.48f)
-    return this.background(
-        Brush.verticalGradient(
-            0f to Color.Transparent,
-            0.18f to middle,
-            0.82f to middle,
-            1f to Color.Transparent,
-        )
-    )
 }
 
 /**
